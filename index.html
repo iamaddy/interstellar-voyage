@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>星际穿越</title>
+<style>
+/*
+VOICE  cinematic hard sci-fi, quiet and vast
+IDEA   a spacecraft's glass HUD laid over a film frame
+PICTURE the live 3D universe fills the whole 9:16 frame
+COLOUR deep black space, pale white-blue instrument light, gold starlight, amber/red only for danger
+TYPE   Rajdhani numerals + Noto Sans SC light; small, thin, generous air
+*/
+:root{--hud:rgba(228,238,255,.88);--dim:rgba(190,210,240,.48);--faint:rgba(190,210,240,.18);--accent:#b6d8ff;--warn:#ffc27a;--danger:#ff7a66;--gold:#f3d39a;
+  --font:'Rajdhani','Noto Sans SC',system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;--cn:'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:var(--hud);font-family:var(--font);overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;top:0;left:50%;transform:translateX(-50%);height:100%;height:100dvh;width:min(100vw,calc(100dvh * 9 / 16));background:#000;overflow:hidden;contain:strict}
+@media (max-aspect-ratio:9/16){#stage{width:100vw}}
+/* desktop / wide screens: full-window landscape stage */
+html.desk #stage{left:0;transform:none;width:100vw}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.layer{position:absolute;inset:0;pointer-events:none}
+.safe{padding:max(env(safe-area-inset-top),12px) 14px max(env(safe-area-inset-bottom),14px)}
+
+/* ---------- HUD ---------- */
+#hud{opacity:0;transition:opacity .8s ease}
+#hud.on{opacity:1}
+.top{position:absolute;left:14px;right:14px;top:max(env(safe-area-inset-top),12px);display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:8px}
+.lbl{font-family:var(--cn);font-size:10px;font-weight:300;color:var(--dim);letter-spacing:.08em}
+.val{font-size:17px;font-weight:500;letter-spacing:.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.sys{font-family:var(--cn);font-size:13px;font-weight:400;line-height:1.25}
+.sys small{display:block;font-family:var(--font);font-size:10px;color:var(--dim);letter-spacing:.14em;margin-top:2px}
+.center{text-align:center}
+.right{text-align:right;justify-self:end}
+.bar{width:92px;height:3px;background:var(--faint);margin-top:5px;position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--hud);width:100%;transition:background .3s}
+.bar.low i{background:var(--warn)}
+.bar.crit i{background:var(--danger)}
+.meter-row{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:4px}
+.meter-row .lbl{min-width:22px;text-align:right}
+#pauseBtn{pointer-events:auto;position:absolute;right:10px;top:calc(max(env(safe-area-inset-top),12px) + 56px);width:40px;height:40px;border:0;background:none;color:var(--dim);font-size:14px;cursor:pointer}
+#objective{position:absolute;left:0;right:0;top:calc(max(env(safe-area-inset-top),12px) + 62px);text-align:center;font-family:var(--cn);font-size:12px;font-weight:300;color:var(--hud);opacity:.85;transition:opacity .5s;padding:0 56px}
+#objective b{font-weight:500;color:var(--accent)}
+/* side gauges */
+.gauge{position:absolute;top:34%;height:26%;width:46px;display:flex;flex-direction:column;align-items:center;gap:6px}
+#gGrav{left:8px}#gSpeed{right:8px}
+.gauge .track{flex:1;width:2px;background:var(--faint);position:relative}
+.gauge .track i{position:absolute;bottom:0;left:-1px;width:4px;background:var(--hud);height:0%;transition:height .15s linear,background .3s}
+.gauge .ticks{position:absolute;inset:0}
+.gauge .val{font-size:14px;text-align:center}
+.gauge .lbl{text-align:center;font-size:9px}
+#gGrav.warn .track i{background:var(--warn)}#gGrav.crit .track i{background:var(--danger)}
+/* markers */
+#markers{position:absolute;inset:0}
+.mk{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:10px;white-space:nowrap;text-align:center;will-change:transform}
+.mk .br{width:26px;height:26px;margin:0 auto 3px;border:1px solid currentColor;opacity:.75;clip-path:polygon(0 0,30% 0,30% 2px,2px 2px,2px 30%,0 30%,0 70%,2px 70%,2px calc(100% - 2px),30% calc(100% - 2px),30% 100%,0 100%,0 0,100% 0,100% 30%,calc(100% - 2px) 30%,calc(100% - 2px) 2px,70% 2px,70% 0,100% 0,100% 100%,70% 100%,70% calc(100% - 2px),calc(100% - 2px) calc(100% - 2px),calc(100% - 2px) 70%,100% 70%,100% 100%)}
+.mk .ar{width:0;height:0;margin:0 auto 3px;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid currentColor}
+.mk.edge .br{display:none}.mk:not(.edge) .ar{display:none}
+.mk .nm{font-family:var(--cn);font-weight:300;font-size:10px}
+.mk .ds{font-variant-numeric:tabular-nums;opacity:.7}
+.mk.course{color:#a9dcf5;transition:opacity .6s}
+.mk.course .br{width:10px;height:10px;margin:0 auto 5px;transform:rotate(45deg);clip-path:none;border-width:1px;opacity:.7}
+.mk.course .ar{width:auto;height:auto;border:0;margin:0 auto 4px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.mk.course .ar i{display:block;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:8px solid currentColor;opacity:.25;animation:chev 1.2s ease-in-out infinite}
+.mk.course .ar i:nth-child(1){animation-delay:.4s}.mk.course .ar i:nth-child(2){animation-delay:.2s}
+@keyframes chev{0%,100%{opacity:.22}35%{opacity:.95}}
+.mk.course .nm{font-size:10px;letter-spacing:.15em}
+.mk.course:not(.edge) .ds{display:none}
+@keyframes cpulse{50%{opacity:.45}}
+.mk.foe{color:#ff6a55}.mk.foe .br{width:18px;height:18px;opacity:.6}
+.mk.foe.lock .br{width:24px;height:24px;opacity:1;animation:lockspin 1.4s linear infinite}
+.mk.foe.lock .nm{font-weight:500;letter-spacing:.15em}
+@keyframes lockspin{to{transform:rotate(90deg)}}
+.mk.target{color:var(--accent)}.mk.danger{color:var(--warn)}.mk.deadly{color:var(--danger)}
+/* toast & warn */
+#toast{position:absolute;left:0;right:0;top:40%;text-align:center;font-family:var(--cn);font-size:15px;font-weight:400;color:var(--gold);opacity:0;transition:opacity .4s,transform .6s;transform:translateY(8px)}
+#toast.on{opacity:1;transform:none}
+#toast small{display:block;font-family:var(--font);font-size:11px;color:var(--dim);letter-spacing:.12em;margin-top:3px}
+#warn{position:absolute;left:0;right:0;top:calc(max(env(safe-area-inset-top),12px) + 88px);text-align:center;font-family:var(--cn);font-size:12px;color:var(--danger);opacity:0;transition:opacity .3s}
+#warn.on{opacity:1;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+#dilation{position:absolute;left:0;right:0;bottom:calc(max(env(safe-area-inset-bottom),14px) + 54px);text-align:center;font-size:11px;color:var(--warn);opacity:0;transition:opacity .5s;font-family:var(--cn);font-weight:300}
+#dilation.on{opacity:.9}
+#dilation b{font-family:var(--font);font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
+#hint{position:absolute;left:0;right:0;bottom:max(env(safe-area-inset-bottom),14px);text-align:center;font-family:var(--cn);font-size:11px;font-weight:300;color:var(--dim);transition:opacity 1s;padding-bottom:6px}
+#viewBtn{pointer-events:auto;position:absolute;right:10px;bottom:calc(max(env(safe-area-inset-bottom),14px) + 2px);height:36px;padding:0 10px;border:1px solid var(--faint);border-radius:18px;background:rgba(0,0,0,.18);color:var(--dim);font-family:var(--cn);font-size:11px;cursor:pointer;backdrop-filter:blur(4px)}
+#joy{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:1px solid rgba(200,220,255,.16);border-radius:50%;opacity:0;transition:opacity .25s;left:0;top:0}
+#joy.on{opacity:1}
+#joy i{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:rgba(220,235,255,.35);box-shadow:0 0 12px rgba(180,210,255,.4)}
+#joy.boost{border-color:rgba(180,215,255,.5)}
+#joy.boost i{background:rgba(230,242,255,.8)}
+/* cockpit frame */
+#cockpit{opacity:0;transition:opacity .4s}
+#cockpit.on{opacity:1}
+#cockpit svg{position:absolute;inset:0;width:100%;height:100%}
+/* damage / fade */
+#hurt{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,60,30,.55) 100%);opacity:0;transition:opacity .5s}
+#fade{background:#000;opacity:1;transition:opacity 1.2s ease}
+#fade.white{background:#f4f8ff}
+/* captions */
+#caption{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;opacity:0;transition:opacity 1.4s ease;padding:0 26px}
+#caption.on{opacity:1}
+#caption::before,#caption::after{content:"";position:absolute;left:0;right:0;height:0;background:#000;transition:height 1.4s cubic-bezier(.2,.7,.2,1)}
+#caption::before{top:0}#caption::after{bottom:0}
+#caption.film::before,#caption.film::after{height:11%}
+#capKick{font-family:var(--cn);font-size:12px;font-weight:300;color:var(--dim);letter-spacing:.4em;margin-bottom:12px}
+#capTitle{font-family:var(--cn);font-size:clamp(30px,9vw,44px);font-weight:200;letter-spacing:.32em;margin-right:-.32em;line-height:1.15;text-shadow:0 0 30px rgba(170,200,255,.25)}
+#capSub{font-size:12px;letter-spacing:.3em;color:var(--dim);margin-top:10px;font-weight:500}
+#capInfo{font-family:var(--cn);font-size:13px;font-weight:300;line-height:1.75;color:var(--hud);max-width:300px;margin-top:22px;opacity:.9}
+#capInfo .ly{display:block;font-family:var(--font);font-size:20px;color:var(--gold);font-weight:500;margin-bottom:6px;letter-spacing:.06em}
+
+/* ---------- screens ---------- */
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;opacity:0;pointer-events:none;transition:opacity .9s ease;padding:max(env(safe-area-inset-top),20px) 26px calc(max(env(safe-area-inset-bottom),18px) + 22px)}
+.screen.on{opacity:1;pointer-events:auto}
+.screen:not(.on),.screen:not(.on) *,#hud:not(.on) *{pointer-events:none!important}
+.screen.dim{background:linear-gradient(to bottom,rgba(0,0,0,.35),rgba(0,0,0,.72))}
+#menu{justify-content:space-between}
+.brand{margin-top:14vh;text-align:center}
+.brand h1{font-family:var(--cn);font-weight:200;font-size:clamp(40px,12vw,58px);letter-spacing:.42em;margin-right:-.42em;line-height:1;text-shadow:0 0 40px rgba(255,210,150,.25)}
+.brand p{font-size:12px;letter-spacing:.55em;margin-right:-.55em;color:var(--dim);margin-top:16px;font-weight:500}
+.brand .tag{font-family:var(--cn);letter-spacing:.2em;margin-right:-.2em;font-weight:300;font-size:12px;color:var(--hud);opacity:.75;margin-top:28px}
+.btns{display:flex;flex-direction:column;gap:10px;width:100%;max-width:300px}
+.btn{pointer-events:auto;height:48px;border:1px solid rgba(210,225,255,.22);background:rgba(8,12,20,.35);color:var(--hud);font-family:var(--cn);font-size:15px;font-weight:300;letter-spacing:.3em;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .2s,border-color .2s}
+.btn:hover,.btn:focus-visible{background:rgba(40,60,90,.35);border-color:rgba(210,225,255,.5);outline:none}
+.btn.primary{border-color:rgba(243,211,154,.55);color:#fff4dd}
+.btn.small{height:40px;font-size:13px;letter-spacing:.2em}
+.row{display:flex;gap:10px}.row .btn{flex:1}
+.foot{font-size:10px;color:var(--dim);text-align:center;margin-top:14px;font-family:var(--cn);font-weight:300;line-height:1.7}
+.panel{width:100%;max-width:340px;max-height:72%;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;margin-bottom:14px}
+.panel h2{font-family:var(--cn);font-weight:300;font-size:22px;letter-spacing:.3em;text-align:center;margin-bottom:18px}
+.chap{display:flex;align-items:center;gap:14px;width:100%;padding:12px 6px;border:0;border-bottom:1px solid var(--faint);background:none;color:var(--hud);text-align:left;cursor:pointer;font-family:var(--cn)}
+.chap:disabled{opacity:.3;cursor:default}
+.chap .n{font-family:var(--font);font-size:22px;width:28px;color:var(--gold);font-weight:500}
+.chap .t{font-size:15px;font-weight:400}
+.chap .d{font-size:11px;color:var(--dim);font-weight:300;margin-top:2px}
+.rec{padding:14px 4px;border-bottom:1px solid var(--faint);font-family:var(--cn)}
+.rec.locked{opacity:.35}
+.rec .h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.rec .nm{font-size:16px;font-weight:400}
+.rec .en{font-family:var(--font);font-size:10px;letter-spacing:.16em;color:var(--dim)}
+.rec .ly{font-family:var(--font);font-size:12px;color:var(--gold);white-space:nowrap}
+.rec p{font-size:12px;font-weight:300;line-height:1.7;color:var(--hud);opacity:.85;margin-top:6px}
+.rec .st{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:11px;color:var(--dim)}
+.rec .st b{color:var(--hud);font-weight:400;font-family:var(--font)}
+.rec .badge{display:inline-block;font-size:10px;color:#9fe0c0;border:1px solid rgba(159,224,192,.4);padding:0 6px;margin-left:6px;vertical-align:2px}
+.big{font-family:var(--cn);font-weight:200;font-size:30px;letter-spacing:.3em;margin-right:-.3em;text-align:center}
+.why{font-family:var(--cn);font-size:13px;font-weight:300;color:var(--dim);text-align:center;margin:14px 0 30px;line-height:1.7}
+.seg{display:flex;border:1px solid var(--faint)}
+.seg button{flex:1;height:38px;border:0;background:none;color:var(--dim);font-family:var(--cn);font-size:12px;cursor:pointer}
+.seg button.on{background:rgba(200,220,255,.12);color:var(--hud)}
+.opt{width:100%;max-width:300px;margin-bottom:14px}
+.opt .lbl{margin-bottom:6px;display:block}
+#loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#000;transition:opacity .8s;z-index:5}
+#loading .bar{width:140px}
+#loading .lbl{letter-spacing:.3em}
+#stats{display:flex;justify-content:center;gap:22px;margin-bottom:26px;text-align:center}
+#stats .val{font-size:20px}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important;animation:none!important}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+
+  <div id="cockpit" class="layer">
+    <svg viewBox="0 0 90 160" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="fr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#0c0f14"/><stop offset="1" stop-color="#050608"/></linearGradient></defs>
+      <path d="M0 0H90V16L62 10H28L0 16Z" fill="url(#fr)"/>
+      <path d="M0 160V118L22 128H68L90 118V160Z" fill="url(#fr)"/>
+      <path d="M0 16L28 10L16 128L0 118Z" fill="#07090c" opacity=".92"/>
+      <path d="M90 16L62 10L74 128L90 118Z" fill="#07090c" opacity=".92"/>
+      <path d="M28 10L16 128M62 10L74 128M22 128H68" stroke="rgba(190,210,240,.25)" stroke-width=".35" fill="none"/>
+      <g fill="rgba(170,210,255,.55)"><rect x="30" y="134" width="8" height="1.2"/><rect x="41" y="134" width="8" height="1.2"/><rect x="52" y="134" width="8" height="1.2"/></g>
+      <g fill="#ffb070" opacity=".7"><circle cx="26" cy="140" r=".8"/><circle cx="64" cy="140" r=".8"/></g>
+      <path d="M45 74v5M45 86v5M37 82.5h5M48 82.5h5" stroke="rgba(200,225,255,.45)" stroke-width=".3"/>
+    </svg>
+  </div>
+
+  <div id="hurt" class="layer"></div>
+
+  <div id="hud" class="layer">
+    <div class="top">
+      <div>
+        <div class="sys" id="sysName">太阳系<small id="chapName">CHAPTER I</small></div>
+      </div>
+      <div class="center">
+        <div class="lbl">探索距离</div>
+        <div class="val" id="dist">0</div>
+      </div>
+      <div class="right">
+        <div class="meter-row"><span class="lbl">能源</span><div class="bar" id="eBar"><i></i></div></div>
+        <div class="meter-row"><span class="lbl">船体</span><div class="bar" id="hBar"><i></i></div></div>
+      </div>
+    </div>
+    <button id="pauseBtn" aria-label="暂停">❚❚</button>
+    <div id="objective"></div>
+    <div id="warn"></div>
+    <div class="gauge" id="gGrav"><div class="lbl">引力</div><div class="track"><i></i></div><div class="val" id="gravVal">0.0</div><div class="lbl">g</div></div>
+    <div class="gauge" id="gSpeed"><div class="lbl">速度</div><div class="track"><i></i></div><div class="val" id="spdVal">0</div><div class="lbl">km/s</div></div>
+    <div id="markers"></div>
+    <div id="toast"></div>
+    <div id="dilation"></div>
+    <div id="joy"><i></i></div>
+    <div id="hint">拖动控制航向 · 长按加速</div>
+    <button id="viewBtn">驾驶舱</button>
+  </div>
+
+  <div id="caption" class="layer"><div id="capKick"></div><div id="capTitle"></div><div id="capSub"></div><div id="capInfo"></div></div>
+
+  <div id="menu" class="screen">
+    <div class="brand">
+      <h1>星际穿越</h1>
+      <p>INTERSTELLAR</p>
+      <div class="tag">为人类寻找下一个家园</div>
+    </div>
+    <div class="btns">
+      <button class="btn primary" id="bStart">开始航行</button>
+      <button class="btn" id="bChapters">章节</button>
+      <button class="btn" id="bArchive">探索档案</button>
+      <button class="btn small" id="bSettings">设置</button>
+      <div class="foot">拖动转向 · 长按加速 · 松手保持惯性<br>敌机进入航向前方时自动锁定开火<br>电脑：拖动或方向键/WASD 转向 · 右键或空格加速 · C 切换视角</div>
+    </div>
+  </div>
+
+  <div id="chapters" class="screen dim">
+    <div class="panel"><h2>航行章节</h2><div id="chapList"></div></div>
+    <div class="btns"><button class="btn small" data-back>返回</button></div>
+  </div>
+
+  <div id="archive" class="screen dim">
+    <div class="panel"><h2>探索档案</h2><div id="recList"></div></div>
+    <div class="btns"><button class="btn small" data-back>返回</button></div>
+  </div>
+
+  <div id="settings" class="screen dim">
+    <div class="panel" style="max-height:none"><h2>设置</h2></div>
+    <div class="opt"><span class="lbl">画质</span><div class="seg" id="qSeg"><button data-q="auto">自动</button><button data-q="low">流畅</button><button data-q="mid">均衡</button><button data-q="high">电影</button></div></div>
+    <div class="opt"><span class="lbl">声音</span><div class="seg" id="sSeg"><button data-s="1">开启</button><button data-s="0">关闭</button></div></div>
+    <div class="opt"><span class="lbl">上下操控</span><div class="seg" id="iSeg"><button data-i="0">标准</button><button data-i="1">反转</button></div></div>
+    <div class="btns"><button class="btn small" data-back>返回</button></div>
+    <div class="lbl" style="margin-top:18px;text-align:center;line-height:1.7">音效由 ElevenLabs 生成 · 3D 引擎 three.js</div>
+  </div>
+
+  <div id="pause" class="screen dim" style="justify-content:center">
+    <div class="big" style="margin-bottom:34px">暂停</div>
+    <div class="btns">
+      <button class="btn primary" id="bResume">继续航行</button>
+      <button class="btn" id="bRestart">重新开始本章</button>
+      <button class="btn" id="bQuit">返回主菜单</button>
+    </div>
+  </div>
+
+  <div id="fail" class="screen dim" style="justify-content:center">
+    <div class="big" id="failTitle">信号丢失</div>
+    <div class="why" id="failWhy"></div>
+    <div class="btns">
+      <button class="btn primary" id="bRetry">重试本章</button>
+      <button class="btn" id="bFailQuit">返回主菜单</button>
+    </div>
+  </div>
+
+  <div id="end" class="screen dim" style="justify-content:center">
+    <div class="big" style="font-size:26px">新的家园</div>
+    <div class="why">你穿越了黑洞与虫洞，为人类找到了新伊甸。<br>档案已记录在探索日志中。</div>
+    <div id="stats"></div>
+    <div class="btns">
+      <button class="btn primary" id="bEndArchive">查看探索档案</button>
+      <button class="btn" id="bEndMenu">返回主菜单</button>
+    </div>
+  </div>
+
+  <div id="fade" class="layer"></div>
+  <div id="loading" class="layer"><div class="lbl" id="loadTxt">正在校准星图</div><div class="bar"><i id="loadBar" style="width:0%"></i></div></div>
+</div>
+<script>
+// show a friendly message if modules / WebGL fail before main.js takes over
+window.__bootFail = function(msg){var t=document.getElementById('loadTxt');if(t){t.textContent=msg;t.style.letterSpacing='.05em';t.style.color='#ffb39a'}};
+window.addEventListener('error',function(e){if(!window.__booted)window.__bootFail('加载失败：'+(e.message||'未知错误'))});
+setTimeout(function(){if(!window.__booted)window.__bootFail('加载较慢，请检查网络后刷新')},25000);
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

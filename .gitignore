@@ -1,0 +1,11 @@
+.DS_Store
+.claude/
+# promo render output (large; regenerate with promo/director.js)
+promo/frames/
+promo/preview/
+promo/meta/
+promo/*.wav
+promo/*.mp4
+promo/shots/
+# raw ElevenLabs downloads (processed copies live in audio/)
+sfx_src/raw/
