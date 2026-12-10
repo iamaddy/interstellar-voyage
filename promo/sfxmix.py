@@ -60,10 +60,10 @@ loop('boost_loop', marks['belt'] + 1.2, marks['belt'] + 5.0, 0.3)
 loop('boost_loop', marks['tunnel'] + 2.6, marks['tunnel'] + 5.0, 0.35)
 loop('hole_loop', marks['hole'], marks['tunnel'], 0.35, fade=1.5)
 
-mix = score + fx * 0.55
+mix = score + fx * 0.9
 peak = np.abs(mix).max()
 if peak > 0.98: mix *= 0.98 / peak
 with wave.open(out_path, 'wb') as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
     w.writeframes((mix * 32767).astype('<i2').tobytes())
-print(f'{len(events)} events, {sum(len(v) for v in voices.values())} placed, peak {peak:.2f}')
+print(f'{len(events)} events, peak {peak:.2f}')
