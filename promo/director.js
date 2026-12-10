@@ -69,7 +69,7 @@ const SHOTS = [
   { name: 'earth', ch: 0, dur: 5.5, pos: [0, 160, -150], fwd: [0.05, 0.02, -1], pre: 1.5,
     cam: { p0: [2.6, 3.2, -11], p1: [-1.2, 1.6, -8.5], l0: [0, -1.5, 14], l1: [0, -0.6, 14], fov0: 58, fov1: 60, roll0: -0.1, roll1: 0.06 },
     cards: [{ t0: 0.6, t1: 5.0, y: 0.25, kick: '第一章', title: '离开地球', en: 'LEAVING EARTH' }] },
-  { name: 'belt', ch: 1, dur: 5.0, pos: [200, 60, -2700], fwd: [0.1, 0, -1], pre: 2.5, boost: [1.2, 5],
+  { name: 'belt', ch: 1, dur: 5.0, pos: [200, 60, -2700], fwd: [0.1, 0, -1], pre: 2.5, boost: [1.2, 5], drones: 2,
     cam: { p0: [-2.6, 0.5, -6.2], p1: [2.2, 1.3, -7.6], l0: [0, 0.4, 20], fov0: 62, fov1: 70, roll0: 0.12, roll1: -0.06 },
     cards: [{ t0: 0.5, t1: 4.6, y: 0.24, kick: '第二章', title: '穿越陨石带', en: 'THE ASTEROID BELT' }] },
   { name: 'saturn', ch: 2, dur: 5.5, pos: [-200, 650, -2300], aim: [1500, -150, -6800], pre: 1.5,
@@ -88,9 +88,29 @@ const SHOTS = [
     cam: { p0: [3, 1.2, -9], p1: [6, 3.5, -16], lookWorld: V(-500, -1300, -10200), lookK: 0.004, fov0: 50, fov1: 54 },
     cards: [{ t0: 1.0, t1: 6.2, y: 0.12, kick: '第七章', title: '新世界', en: 'A NEW WORLD', sub: '人类的新家园' }] },
   { name: 'end', menu: true, dur: 6.0, menuA: 1.3, dark: 0.5,
-    cards: [{ t0: 0.6, t1: 99, fo: 1, y: 0.27, big: true, title: '星际穿越', en: 'INTERSTELLAR', sub: '七个章节 · 一场跨越 26 亿光年的远航', small: '拖动转向 · 长按加速 · 竖屏触控' }] },
+    cards: [{ t0: 0.6, t1: 99, fo: 1, y: 0.27, big: true, title: '星际穿越', en: 'INTERSTELLAR', sub: '七个章节 · 一场跨越 26 亿光年的远航', small: '手机竖屏触控 · 电脑键鼠操控' }] },
 ];
 
+let nowT = -1; const sfxLog = [];
+function hookAudio() {
+  const A = D.audio; if (A.__logged) return; A.__logged = true; A.init();
+  const orig = A.play.bind(A);
+  A.play = function (name, gain = 1, rate = 1, o = {}) {
+    if (nowT >= 0) {
+      const nm = Array.isArray(name) ? name[(Math.random() * name.length) | 0] : name;
+      let g2 = gain, pan = 0;
+      if (o.pos) {
+        const cam = D.camera; cam.updateMatrixWorld(); const m = cam.matrixWorldInverse.elements, p = o.pos;
+        const lx = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], ly = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], lz = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
+        const d = Math.hypot(lx, ly, lz); g2 *= 1 / (1 + Math.max(0, d - 40) / (o.ref || 260));
+        pan = Math.max(-0.85, Math.min(0.85, lx / (Math.abs(lz) + Math.abs(lx) + 20)));
+      }
+      if (g2 >= 0.01) sfxLog.push({ t: +nowT.toFixed(3), name: nm, gain: +g2.toFixed(3), rate: +rate.toFixed(3), pan: +pan.toFixed(3), max: o.max || 5 });
+      return orig(nm, gain, rate, o);
+    }
+    return orig(name, gain, rate, o);
+  };
+}
 const status = window.__promoStatus = { frame: 0, total: 0, shot: '', done: false, err: null };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function upload(name, blob, dir = 'frames') {
@@ -124,6 +144,15 @@ async function stage(shot) {
     if (W.energy) W.energy.reset(s.pos);
   }
   if (shot.noEnergy && W.energy) { W.energy.mesh.visible = false; W.energy.halo.visible = false; }
+  if (shot.drones) {
+    const C = D.combat; shipFrame(s);
+    for (let k = 0; k < shot.drones; k++) {
+      const e = C.spawn(s); if (!e) break;
+      e.off.set((k % 2 ? 1 : -1) * (22 + k * 6), 20 + k * 8, 120 + k * 30); e.hp = k ? 30 : 14;
+      e.pos.copy(s.pos).addScaledVector(_r, e.off.x).addScaledVector(_u, e.off.y).addScaledVector(_f, e.off.z);
+      e.fireT = 0.4 + k * 0.5;
+    }
+  }
   s.yawRate = s.pitchRate = 0;
   D.cam.trauma = 0;
   shotT = 0;
@@ -134,17 +163,19 @@ async function stage(shot) {
 }
 
 async function run() {
+  hookAudio(); document.documentElement.classList.remove('pc');  // the promo shows the phone UI
   D.forceRes(OUT_W / D.renderer.domElement.clientWidth);
   status.total = Math.round(SHOTS.reduce((a, s) => a + s.dur, 0) * FPS);
   let gt = 0, n = 0;
   const marks = [];
   for (const shot of SHOTS) {
+    nowT = -1;
     await stage(shot);
     marks.push({ name: shot.name, t: gt });
     const frames = Math.round(shot.dur * FPS);
     for (let i = 0; i < frames; i++) {
       const t = i / FPS;
-      shotT = t;
+      shotT = t; nowT = gt + t;
       if (shot.boost) D.key('Space', t >= shot.boost[0] && t < shot.boost[1]);
       D.step(DT);
       g.globalAlpha = 1; g.drawImage(D.renderer.domElement, 0, 0, OUT_W, OUT_H);
@@ -160,7 +191,8 @@ async function run() {
     }
     gt += shot.dur;
   }
-  D.key('Space', false);
+  nowT = -1; D.key('Space', false);
+  await upload('sfx.json', new Blob([JSON.stringify(sfxLog)]), 'meta');
   await upload('marks.json', new Blob([JSON.stringify({ fps: FPS, marks, total: gt })]), 'meta');
   status.done = true;
 }

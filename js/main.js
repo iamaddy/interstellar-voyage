@@ -31,6 +31,8 @@ const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save
 
 // ---------------- quality ----------------
 const isMobile = matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+// keyboard/mouse hints only for computers; phones and tablets see touch hints alone
+document.documentElement.classList.toggle('pc', !isMobile);
 const QUAL = {
   low: { pr: 1.0, cube: 256, stars: 3500, steps: 70, rocks: 0.45, tex: 1024, dust: 260, neb: 0.55, msaa: 0, halfBloom: true },
   mid: { pr: 1.25, cube: 512, stars: 6000, steps: 90, rocks: 0.75, tex: 2048, dust: 420, neb: 0.8, msaa: 0, halfBloom: true },
