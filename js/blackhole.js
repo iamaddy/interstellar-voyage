@@ -188,7 +188,7 @@ export function createTunnel(radius = 46, length = 1600) {
         float s2=snoise(vec3(ca*12.0,sa*12.0,zz*2.6+4.0));
         float streak=pow(max(s1*0.6+s2*0.5,0.0),2.4);
         float fine=pow(max(snoise(vec3(ca*40.0,sa*40.0,zz*5.0)),0.0),6.0);
-        float rings=pow(0.5+0.5*sin(vZ*0.05+uTime*18.0),24.0)*0.35;
+        float rings=pow(0.5+0.5*sin(vZ*0.05+uTime*7.0),24.0)*0.22;
         vec3 cold=vec3(0.55,0.72,1.0), warm=vec3(1.0,0.78,0.48);
         vec3 col=mix(cold,warm,smoothstep(-0.3,0.6,snoise(vec3(ca*2.0,sa*2.0,zz*0.4+9.0))));
         float rel=(vLocal.z+uLen*0.5)/uLen; // 0 far ahead .. 1 behind

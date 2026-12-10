@@ -170,9 +170,11 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (!input.active || e.pointerId !== input.id) return;
   const [x, y] = stageXY(e);
-  const dx = x - input.x0, dy = y - input.y0, R = Math.max(48, Math.min(78, G.W * 0.17));
+  const dx = x - input.x0, dy = y - input.y0, R = Math.max(56, Math.min(92, G.W * 0.2));
   if (Math.hypot(dx, dy) > 9) input.moved = true;
-  input.sx = clamp(dx / R, -1, 1); input.sy = clamp(-dy / R, -1, 1);
+  // soft response curve: small drags give fine corrections, full deflection still turns hard
+  const curve = v => Math.sign(v) * Math.pow(Math.abs(v), 1.45);
+  input.sx = curve(clamp(dx / R, -1, 1)); input.sy = curve(clamp(-dy / R, -1, 1));
   const k = Math.min(1, R / Math.max(1, Math.hypot(dx, dy)));
   joyKnob.style.transform = `translate(${dx * k * 0.6}px,${dy * k * 0.6}px)`;
 });
@@ -587,17 +589,17 @@ function updateCamera(dt) {
   } else if (G.cockpit) {
     camera.position.copy(s.pos).addScaledVector(s.fwd, 0.9).addScaledVector(_u, 0.34);
     _v.copy(_u).applyAxisAngle(s.fwd, -s.bank * 0.5);
-    cam.up.lerp(_v, damp(8, dt));
+    cam.up.lerp(_v, damp(4, dt));
     camera.up.copy(cam.up);
     camera.lookAt(_w.copy(s.pos).addScaledVector(s.fwd, 100));
   } else {
     _v.copy(s.fwd).multiplyScalar(-(8.6 * dm + s.boost * 1.8)).addScaledVector(_u, 2.2 * dm);
-    cam.off.lerp(_v, damp(4.2, dt));
+    cam.off.lerp(_v, damp(2.4, dt));
     _w.copy(s.fwd).multiplyScalar(30).addScaledVector(_u, 2.9 * dm);
-    cam.lookOff.lerp(_w, damp(6, dt));
+    cam.lookOff.lerp(_w, damp(3.2, dt));
     camera.position.copy(s.pos).add(cam.off);
     _v.copy(_u).applyAxisAngle(s.fwd, -s.bank * 0.22);
-    cam.up.lerp(_v, damp(3, dt)).normalize();
+    cam.up.lerp(_v, damp(1.8, dt)).normalize();
     camera.up.copy(cam.up);
     camera.lookAt(_w.copy(s.pos).add(cam.lookOff));
   }
@@ -606,11 +608,11 @@ function updateCamera(dt) {
   const sh = cam.trauma * cam.trauma;
   if (sh > 0.0005) {
     const t = G.time * 40;
-    camera.position.addScaledVector(_r, Math.sin(t * 1.1) * sh * 0.5).addScaledVector(_u, Math.sin(t * 1.37 + 2) * sh * 0.4);
-    camera.rotateZ(Math.sin(t * 0.9) * sh * 0.02);
+    camera.position.addScaledVector(_r, Math.sin(t * 1.1) * sh * 0.32).addScaledVector(_u, Math.sin(t * 1.37 + 2) * sh * 0.26);
+    camera.rotateZ(Math.sin(t * 0.9) * sh * 0.012);
   }
   const fovT = 66 + s.boost * 14 + Math.min(s.bonus, 90) / 90 * 7 + (W && W.tunnel ? 10 : 0) + cam.fovKick + (G.cockpit ? 6 : 0);
-  cam.fov = lerp(cam.fov, fovT * G.fovK, damp(3, dt));
+  cam.fov = lerp(cam.fov, fovT * G.fovK, damp(1.8, dt));
   if (Math.abs(camera.fov - cam.fov) > 0.01) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
 }
 
@@ -698,7 +700,7 @@ function updateGuide(w, s, dt) {
 
 const cEnv = { ship, shipModel, sparks, audio, playing: false,
   damage: (amount, why, pos) => damageShip(amount, why, pos),
-  onKill: () => { if (G.stats) G.stats.kills = (G.stats.kills || 0) + 1; ship.energy = Math.min(100, ship.energy + 6); cam.trauma = Math.min(1, cam.trauma + 0.15); },
+  onKill: () => { if (G.stats) G.stats.kills = (G.stats.kills || 0) + 1; ship.energy = Math.min(100, ship.energy + 6); cam.trauma = Math.min(1, cam.trauma + 0.07); },
   toast: (t, sub, dur) => toast(t, sub, dur) };
 function combatEnv(playing) { cEnv.playing = playing; return cEnv; }
 
@@ -715,7 +717,7 @@ function getAxis(z) { if (W.axisFn) return W.axisFn(z, axis); axis.x = 0; axis.y
 function damageShip(amount, why, pos) {
   if (ship.inv > 0 || G.state !== 'play') return;
   ship.hull -= amount; ship.inv = 0.7; G.stats.hits++;
-  cam.trauma = Math.min(1, cam.trauma + 0.55);
+  cam.trauma = Math.min(1, cam.trauma + 0.4);
   hurtEl.style.transition = 'none'; hurtEl.style.opacity = 1;
   requestAnimationFrame(() => { hurtEl.style.transition = 'opacity .6s'; hurtEl.style.opacity = 0; });
   audio.impact(Math.min(1.4, amount / 20));
@@ -748,9 +750,10 @@ function update(dt, realDt) {
 
   if (playing || G.state === 'discover' || G.state === 'transition') {
     // ---- steering: drag sets turn rate; release keeps heading (inertia)
-    const yT = -ctl.sx * 1.25, pT = ctl.sy * 0.9 * (save.invert ? -1 : 1);
-    s.yawRate += (yT - s.yawRate) * damp(4.2, dt);
-    s.pitchRate += (pT - s.pitchRate) * damp(4.2, dt);
+    const yT = -ctl.sx * 0.85, pT = ctl.sy * 0.62 * (save.invert ? -1 : 1);
+    // ease into a turn, settle a little quicker when the stick is released
+    s.yawRate += (yT - s.yawRate) * damp(Math.abs(yT) > Math.abs(s.yawRate) ? 2.3 : 5.0, dt);
+    s.pitchRate += (pT - s.pitchRate) * damp(Math.abs(pT) > Math.abs(s.pitchRate) ? 2.3 : 5.0, dt);
     if (G.state === 'discover') {
       // autopilot: ease into a tangent orbit above the planet
       const e = w.state.eden;
@@ -869,7 +872,7 @@ function update(dt, realDt) {
         s.energy = Math.min(100, s.energy + got * 6.5); G.stats.collected += got;
         audio.collect([0, 2, 4, 7, 9, 12][collectPitch++ % 6]);
         const p = w.energy.lastGot;
-        sparks.burst(p[0], p[1], p[2], 14, 8, 0.6, 0.6, 0.35, 0.5, 1.0, s.vel.clone().multiplyScalar(0.8));
+        sparks.burst(p[0], p[1], p[2], 9, 7, 0.6, 0.42, 0.3, 0.42, 0.8, s.vel.clone().multiplyScalar(0.8));
       }
     }
     // ---- beacons (nebula)
@@ -999,7 +1002,7 @@ function updateCommon(dt) {
   }
   f.uStretch.value = lerp(f.uStretch.value, (w.bhLevel || 0) * 1.2, damp(2, dt));
   f.uDil.value = lerp(f.uDil.value, w.dil || 0, damp(2, dt));
-  f.uDamage.value = lerp(f.uDamage.value, ship.hull < 30 && G.state === 'play' ? 0.25 + 0.15 * Math.sin(G.time * 5) : 0, damp(4, dt));
+  f.uDamage.value = lerp(f.uDamage.value, ship.hull < 30 && G.state === 'play' ? 0.24 + 0.08 * Math.sin(G.time * 2.2) : 0, damp(4, dt));
   // heat shimmer behind the main nozzle
   if (!w.def.menu && shipModel.group.visible && !G.cockpit) {
     nz.copy(shipModel.nozzles[0]).setZ(4.5); shipModel.body.localToWorld(nz); nz.project(camera);
@@ -1015,7 +1018,7 @@ function updateCommon(dt) {
     } else f.uLensK.value = 0;
   } else f.uLensK.value = 0;
   f.uCenter.value.set(0.5, 0.55);
-  bloom.strength = w.def.menu ? 0.55 : 0.5 + boost * 0.2 + (w.tunnel ? 0.25 : 0);
+  bloom.strength = w.def.menu ? 0.5 : 0.42 + boost * 0.12 + (w.tunnel ? 0.18 : 0);
 }
 
 // ---------------- HUD ----------------

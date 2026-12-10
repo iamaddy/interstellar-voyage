@@ -94,8 +94,8 @@ export class Combat {
       const m = droneModel(); m.scale.setScalar(5.5); m.visible = false; this.group.add(m);
       this.enemies.push({ m, on: false, pos: m.position, vel: new V3(), off: new V3(), hp: 0, fireT: 0, age: 0, phase: 0, leave: false, flash: 0 });
     }
-    this.shots = new Bolts(80, new THREE.Color(0.7, 1.6, 2.6), 5, 0.11);
-    this.hostile = new Bolts(40, new THREE.Color(2.8, 0.55, 0.22), 2.6, 0.32);
+    this.shots = new Bolts(80, new THREE.Color(0.42, 0.9, 1.45), 5, 0.1);
+    this.hostile = new Bolts(40, new THREE.Color(1.85, 0.4, 0.17), 2.6, 0.3);
     this.group.add(this.shots.mesh, this.hostile.mesh);
     this.cfg = null; this.spawnT = 0; this.gunT = 0; this.gunSide = 1; this.target = null; this.kills = 0; this.seen = false;
     this._t = new V3(); this._r = new V3(); this._u = new V3(); this._a = new V3(); this._b = new V3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._qz = new THREE.Quaternion(); this._z = new V3(0, 0, 1);
@@ -156,8 +156,8 @@ export class Combat {
       this._q.multiply(this._qz.setFromAxisAngle(this._z, bank));
       e.m.quaternion.slerp(this._q, damp(5, dt));
       // hit flash
-      e.flash = Math.max(0, e.flash - dt * 6);
-      e.m.userData.hullM.emissive.setRGB(0.03 + e.flash * 2.5, 0.022 + e.flash * 1.2, 0.024 + e.flash * 0.6);
+      e.flash = Math.max(0, e.flash - dt * 4);
+      e.m.userData.hullM.emissive.setRGB(0.03 + e.flash * 1.0, 0.022 + e.flash * 0.5, 0.024 + e.flash * 0.25);
       const dShip = e.pos.distanceTo(s.pos);
       // fire at the ship with lead
       if (env.playing && !e.leave && dShip < 520) {
@@ -192,7 +192,7 @@ export class Combat {
     this.target = best;
     this.gunT -= dt; this.flyT = (this.flyT || 0) - dt;
     if (best && env.playing && this.gunT <= 0) {
-      this.gunT = 0.13;
+      this.gunT = 0.16;
       this.gunSide = -this.gunSide;
       env.shipModel.body.updateMatrixWorld(true);
       const muzzle = this._a.set(this.gunSide * 1.35, -0.05, -0.6); env.shipModel.body.localToWorld(muzzle);
@@ -208,7 +208,7 @@ export class Combat {
         if (segDist2(a, b, e.pos) < 15 * 15) {
           e.hp -= 1; e.flash = 1;
           if (e.hp > 0) env.audio && env.audio.boltHit && env.audio.boltHit(e.pos);
-          env.sparks.burst(b.x, b.y, b.z, 6, 14, 0.35, 0.5, 1.4, 1.6, 2.2, e.vel);
+          env.sparks.burst(b.x, b.y, b.z, 5, 12, 0.35, 0.4, 0.9, 1.0, 1.4, e.vel);
           if (e.hp <= 0) this.kill(e, env, true);
           return true;
         }
@@ -228,8 +228,8 @@ export class Combat {
 
   kill(e, env, byPlayer) {
     const p = e.pos;
-    env.sparks.burst(p.x, p.y, p.z, 70, 26, 1.1, 1.0, 2.0, 0.9, 0.45, e.vel);
-    env.sparks.burst(p.x, p.y, p.z, 26, 9, 0.6, 2.2, 2.6, 2.2, 1.8, e.vel);
+    env.sparks.burst(p.x, p.y, p.z, 60, 24, 1.1, 0.9, 1.45, 0.65, 0.32, e.vel);
+    env.sparks.burst(p.x, p.y, p.z, 22, 8, 0.75, 1.7, 1.6, 1.3, 1.0, e.vel);
     e.on = false; e.m.visible = false;
     if (this.target === e) this.target = null;
     env.audio && env.audio.explode && env.audio.explode(p);

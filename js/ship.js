@@ -72,11 +72,11 @@ ${NOISE}
 void main(){
   float t=clamp(vP.z,0.0,1.0); // 0 nozzle -> 1 tail
   float fres=pow(abs(dot(vN,vV)),1.5);
-  float n=snoise(vec3(vP.x*6.0,vP.y*6.0,vP.z*5.0-uTime*16.0))*0.5+0.5;
-  float shock=0.5+0.5*sin(vP.z*38.0-uTime*30.0);
+  float n=snoise(vec3(vP.x*6.0,vP.y*6.0,vP.z*5.0-uTime*7.0))*0.5+0.5;
+  float shock=0.5+0.5*sin(vP.z*24.0-uTime*9.0);
   float body=(1.0-t)*(0.55+0.45*n)*fres;
   body+=pow(1.0-t,6.0)*0.8;
-  body*=0.85+0.25*shock*(1.0-t);
+  body*=0.9+0.12*shock*(1.0-t);
   vec3 core=vec3(0.85,0.93,1.0), edge=vec3(0.25,0.45,1.0);
   vec3 col=mix(edge,core,pow(fres,2.0)*(1.0-t));
   gl_FragColor=vec4(col*body*uPower*0.9,1.0);
