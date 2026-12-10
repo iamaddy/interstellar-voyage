@@ -50,7 +50,17 @@ export class AudioSys {
       'whoosh', 'warp', 'lock_on', 'bolt_hit', 'bolt_hit_b', 'flyby', 'drone_flyby', 'boost_ignite', 'ship_destroyed',
       'chapter_complete', 'beacon', 'ui_tap', 'ui_launch', 'alarm', 'engine_loop', 'boost_loop', 'hole_loop'];
     const beds = ['bed_menu', 'bed_space', 'bed_tense', 'bed_hole', 'bed_wonder'];
-    const load = name => fetch('audio/' + name + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+    // The Xiaohongshu build (tools/build-xhs.sh) defines __XHS__ and embeds the audio as base64 in sfx.js,
+    // because that container allows no network requests and no .mp3 files.
+    const bytes = typeof __XHS__ !== 'undefined'
+      ? name => new Promise((res, rej) => {
+        const s = globalThis.__SFX && globalThis.__SFX[name]; if (!s) return rej(name);
+        const bin = atob(s), u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        res(u.buffer);
+      })
+      : name => fetch('audio/' + name + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status));
+    const load = name => bytes(name)
       .then(ab => new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej)))
       .then(b => { this.buf[name] = b; this.onSample(name); })
       .catch(() => {});

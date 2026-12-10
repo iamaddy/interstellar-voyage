@@ -9,3 +9,5 @@ promo/*.mp4
 promo/shots/
 # raw ElevenLabs downloads (processed copies live in audio/)
 sfx_src/raw/
+dist-xhs/
+interstellar-xhs.zip

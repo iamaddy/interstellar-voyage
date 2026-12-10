@@ -76,3 +76,11 @@ tools/devserver.py 本地开发服务器
 - three.js：MIT，见 [vendor/three/LICENSE](vendor/three/LICENSE)。
 - `audio/` 中的音效与环境声由 [ElevenLabs](https://elevenlabs.io) 生成，不适用 MIT 许可；使用时请遵守 ElevenLabs 的服务条款并保留署名。
 - Sound effects and ambience in `audio/` were generated with [ElevenLabs](https://elevenlabs.io) and are not covered by the MIT license; their use is subject to ElevenLabs' terms, with attribution.
+
+### 小红书小工具 / Xiaohongshu mini tool
+
+`tools/build-xhs.sh` builds `interstellar-xhs.zip` for Xiaohongshu 小工具 (offline H5 container: no network, no inline scripts, no .mp3). It bundles the game into one classic script with esbuild and embeds re-encoded audio as base64. Needs `esbuild`, `ffmpeg`, `python3`:
+
+```bash
+ESBUILD=/path/to/esbuild ./tools/build-xhs.sh
+```
