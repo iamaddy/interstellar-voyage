@@ -36,6 +36,8 @@ src, n = re.subn(r'<script type="importmap">.*?</script>\s*', '', src, flags=re.
 m = re.search(r'<script>\n(.*?)</script>\s*<script type="module" src="js/main.js"></script>', src, re.S); assert m
 (out / 'boot.js').write_text(m.group(1), encoding='utf-8')
 src = src.replace(m.group(0), '<script src="./boot.js"></script>\n<script src="./game.js"></script>\n<script src="./sfx.js"></script>')
+# Xiaohongshu is a phone platform (its PC simulator would otherwise count as a computer): no keyboard/mouse hints
+src, n = re.subn(r'<span class="pcOnly">.*?</span>', '', src, flags=re.S); assert n == 1
 assert '<script>' not in src and 'type="module"' not in src and 'http' not in src.replace('http://www.w3.org', '')
 (out / 'index.html').write_text(src, encoding='utf-8')
 PY
