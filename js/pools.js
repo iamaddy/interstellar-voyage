@@ -41,9 +41,9 @@ function debrisGeometry(seed) {
 
 // Pooled hazard field: instances recycle ahead of the ship (object pool)
 export class HazardField {
-  constructor({ count = 600, variants = 4, kind = 'rock', color = 0x6d655c, minS = 1.5, maxS = 9, fieldR = 260, ahead = [80, 2200], hitScale = 0.85, damage = 22, rough = 0.95, metal = 0.05, drift = 2, clear = 120, axisFn = null, bigChance = 0.03, bigS = 26 }) {
+  constructor({ count = 600, variants = 4, kind = 'rock', color = 0x6d655c, minS = 1.5, maxS = 9, fieldR = 260, ahead = [80, 2200], hitScale = 0.85, damage = 22, rough = 0.95, metal = 0.05, drift = 2, clear = 120, axisFn = null, bigChance = 0.03, bigS = 26, detail = 3, safe = 0 }) {
     this.count = count; this.fieldR = fieldR; this.ahead = ahead; this.minS = minS; this.maxS = maxS; this.hitScale = hitScale; this.damage = damage; this.drift = drift;
-    this.axisFn = axisFn; this.bigChance = bigChance; this.bigS = bigS;
+    this.axisFn = axisFn; this.bigChance = bigChance; this.bigS = bigS; this.safe = safe;
     this.group = new THREE.Group();
     this.meshes = [];
     const mat = kind === 'sing' ? singularityMaterial() : new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, vertexColors: kind === 'rock', flatShading: kind === 'debris' });
@@ -51,7 +51,7 @@ export class HazardField {
     if (kind === 'sing') variants = 1;
     const per = Math.ceil(count / variants);
     for (let v = 0; v < variants; v++) {
-      const geo = kind === 'sing' ? new THREE.SphereGeometry(1, 32, 16) : kind === 'debris' ? debrisGeometry(v) : rockGeometry(v * 1.37 + 0.5, kind === 'ice' ? 1 : 3, kind === 'ice' ? 0.35 : 0.3);
+      const geo = kind === 'sing' ? new THREE.SphereGeometry(1, 32, 16) : kind === 'debris' ? debrisGeometry(v) : rockGeometry(v * 1.37 + 0.5, kind === 'ice' ? 1 : detail, kind === 'ice' ? 0.35 : 0.3);
       const m = new THREE.InstancedMesh(geo, mat, per);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
@@ -83,6 +83,8 @@ export class HazardField {
       // keep the start area clear
       const dx = this.pos[i * 3] - ship.x, dy = this.pos[i * 3 + 1] - ship.y, dz = this.pos[i * 3 + 2] - ship.z;
       if (dx * dx + dy * dy + dz * dz < this.clear * this.clear) this.pos[i * 3 + 2] -= this.clear * 1.5;
+      // optional calm opening stretch: no obstacles in the first `safe` units ahead
+      if (this.safe && this.pos[i * 3 + 2] > ship.z - this.safe) this.pos[i * 3 + 2] -= this.safe;
     }
   }
   update(dt, ship, collide) {
@@ -109,6 +111,25 @@ export class HazardField {
     }
     return hit;
   }
+  // Rocks on a collision course: closest approach (ship moving at vel, rocks drifting) passes within
+  // the hit radius plus a margin inside `horizon` seconds. Returns up to `max`, soonest first.
+  threats(ship, vel, horizon, margin, max, out) {
+    out.length = 0;
+    const hs = this.hitScale;
+    for (let i = 0; i < this.n; i++) {
+      const rx = this.pos[i * 3] - ship.x, ry = this.pos[i * 3 + 1] - ship.y, rz = this.pos[i * 3 + 2] - ship.z;
+      const vx = this.vel[i * 3] - vel.x, vy = this.vel[i * 3 + 1] - vel.y, vz = this.vel[i * 3 + 2] - vel.z;
+      const vv = vx * vx + vy * vy + vz * vz; if (vv < 1) continue;
+      const t = -(rx * vx + ry * vy + rz * vz) / vv;
+      if (t <= 0.15 || t > horizon) continue;
+      const cx = rx + vx * t, cy = ry + vy * t, cz = rz + vz * t, rr = this.scl[i] * hs + 1.3 + margin;
+      if (cx * cx + cy * cy + cz * cz > rr * rr) continue;
+      out.push({ i, t, x: this.pos[i * 3], y: this.pos[i * 3 + 1], z: this.pos[i * 3 + 2], s: this.scl[i], mx: cx, my: cy, mz: cz });
+    }
+    out.sort((a, b) => a.t - b.t);
+    if (out.length > max) out.length = max;
+    return out;
+  }
   nearest(ship, maxD) {
     let best = null, bd = maxD * maxD;
     for (let i = 0; i < this.n; i++) {
@@ -130,7 +151,7 @@ export class EnergyField {
     const geo = new THREE.IcosahedronGeometry(0.55, 1);
     const mat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
-      vertexShader: `attribute float aPh; varying float vPh; varying vec3 vN; varying vec3 vV; varying float vNear; void main(){ vPh=aPh; vec4 mv=modelViewMatrix*instanceMatrix*vec4(position,1.0); vN=normalize(normalMatrix*mat3(instanceMatrix)*normal); vV=normalize(-mv.xyz); vNear=smoothstep(140.0,50.0,-mv.z); gl_Position=projectionMatrix*mv; }`,
+      vertexShader: `attribute float aPh; varying float vPh; varying vec3 vN; varying vec3 vV; varying float vNear; void main(){ vPh=aPh; vec4 mv=modelViewMatrix*instanceMatrix*vec4(position,1.0); vN=normalize(normalMatrix*mat3(instanceMatrix)*normal); vV=normalize(-mv.xyz); vNear=smoothstep(140.0,50.0,-mv.z)*smoothstep(7.0,22.0,-mv.z); gl_Position=projectionMatrix*mv; }`,
       fragmentShader: `uniform float uTime; varying float vPh; varying vec3 vN; varying vec3 vV; varying float vNear; void main(){ if(vNear<0.01) discard; float f=pow(abs(dot(vN,vV)),2.0); float p=0.9+0.1*sin(uTime*1.8+vPh*20.0); vec3 c=mix(vec3(0.35,0.6,1.0),vec3(0.9,0.96,1.0),f)*(1.0+f*2.2)*p*vNear; gl_FragColor=vec4(c,1.0);} `,
       blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
     });
@@ -142,7 +163,7 @@ export class EnergyField {
     // soft screen-space glow with a minimum pixel size, so distant motes never shimmer in and out
     this.haloMat = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 600 }, uTime: { value: 0 } },
-      vertexShader: `uniform float uScale,uTime; varying float vA; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; float d=max(-mv.z,0.1); float s=4.0*uScale/d; gl_PointSize=clamp(s,5.0,90.0); vA=clamp(s/5.0,0.35,1.0)*smoothstep(1600.0,900.0,d)*(0.92+0.08*sin(uTime*1.8+position.x*0.3)); }`,
+      vertexShader: `uniform float uScale,uTime; varying float vA; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; float d=max(-mv.z,0.1); float s=4.0*uScale/d; gl_PointSize=clamp(s,5.0,90.0); vA=clamp(s/5.0,0.35,1.0)*smoothstep(1600.0,900.0,d)*smoothstep(7.0,22.0,d)*(0.92+0.08*sin(uTime*1.8+position.x*0.3)); }`,
       fragmentShader: `varying float vA; void main(){ vec2 c=gl_PointCoord-0.5; float r=length(c)*2.0; float a=(exp(-r*r*10.0)*0.9+exp(-r*3.5)*0.25)*vA; if(a<0.004) discard; gl_FragColor=vec4(vec3(0.42,0.62,1.1)*a,1.0); }`,
       blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
     });
@@ -170,6 +191,14 @@ export class EnergyField {
       this.alive[i] = 1;
     }
     this.nextZ = z0 - n * 16 - rand(160, 420);
+  }
+  // a short string of motes straight ahead along `fwd` (tutorial pickup), offset a little to the side
+  lineAhead(p, f, side, n = 7) {
+    for (let k = 0; k < n; k++) {
+      const i = this.cursor, d = 170 + k * 18; this.cursor = (this.cursor + 1) % this.count;
+      this.pos[i * 3] = p.x + f.x * d + side * (1 - k / n) * 14; this.pos[i * 3 + 1] = p.y + f.y * d + 2; this.pos[i * 3 + 2] = p.z + f.z * d;
+      this.alive[i] = 1;
+    }
   }
   reset(ship) { this.alive.fill(0); this.nextZ = ship.z - 160; this.cursor = 0; for (let k = 0; k < 6; k++) this.spawnString(ship); }
   update(dt, t, ship) {

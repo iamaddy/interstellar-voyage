@@ -191,6 +191,7 @@ export class AudioSys {
     });
   }
   alarm() {
+    if (!this.ctx) return;
     if (this.play('alarm', 0.32, 1, { max: 1 })) return;
     const ctx = this.ctx, t = this.t;
     [0, 0.22].forEach((d, i) => {

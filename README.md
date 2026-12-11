@@ -19,7 +19,7 @@ A 3D hard-sci-fi flight game for the browser — portrait-first for phones, full
 | | 手机 / Touch | 电脑 / Desktop |
 |---|---|---|
 | 转向 Steer | 拖动 drag | 拖动鼠标，或 方向键 / WASD |
-| 加速 Boost | 长按，或第二根手指按住 | 按住右键，或 空格 / Shift |
+| 加速 Boost | 按住右下角「加速」按钮 | 按住右键，或 空格 / Shift |
 | 视角 View | 「驾驶舱」按钮 | C |
 | 暂停 Pause | 右上角按钮 | Esc / P |
 

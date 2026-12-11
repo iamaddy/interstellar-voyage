@@ -81,12 +81,31 @@ html.desk #stage{left:0;transform:none;width:100vw}
 #toast small{display:block;font-family:var(--font);font-size:11px;color:var(--dim);letter-spacing:.12em;margin-top:3px}
 #warn{position:absolute;left:0;right:0;top:calc(max(env(safe-area-inset-top),12px) + 88px);text-align:center;font-family:var(--cn);font-size:12px;color:var(--danger);opacity:0;transition:opacity .3s}
 html:not(.pc) .pcOnly{display:none}
+html:not(.touch) .touchOnly{display:none}
 #warn.on{opacity:1;animation:blink 1.8s ease-in-out infinite}
 @keyframes blink{50%{opacity:.55}}
 #dilation{position:absolute;left:0;right:0;bottom:calc(max(env(safe-area-inset-bottom),14px) + 54px);text-align:center;font-size:11px;color:var(--warn);opacity:0;transition:opacity .5s;font-family:var(--cn);font-weight:300}
 #dilation.on{opacity:.9}
 #dilation b{font-family:var(--font);font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
-#hint{position:absolute;left:0;right:0;bottom:max(env(safe-area-inset-bottom),14px);text-align:center;font-family:var(--cn);font-size:11px;font-weight:300;color:var(--dim);transition:opacity 1s;padding-bottom:6px}
+#hint{position:absolute;left:0;right:0;bottom:calc(max(env(safe-area-inset-bottom),14px) + 120px);text-align:center;font-family:var(--cn);font-size:14px;font-weight:400;color:#e8f1ff;opacity:0;transition:opacity .6s;padding:0 70px;text-shadow:0 0 12px rgba(0,0,0,.8)}
+#hint.on{opacity:1}
+#hint small{display:block;margin-top:5px;font-size:10px;letter-spacing:.18em;color:var(--dim)}
+#hint .step{display:inline-block;margin-right:8px;color:var(--gold);font-size:11px;letter-spacing:.1em}
+#boostBtn{display:none;pointer-events:auto;position:absolute;right:14px;bottom:calc(max(env(safe-area-inset-bottom),14px) + 66px);width:76px;height:76px;border-radius:50%;border:0;background:rgba(10,16,26,.42);color:#dce9ff;font-family:var(--cn);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:transform .12s,background .2s}
+html.touch #boostBtn{display:flex}
+#boostBtn .ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(150,205,255,.85) calc(var(--e,1)*360deg),rgba(150,205,255,.12) 0);-webkit-mask:radial-gradient(circle,transparent 33px,#000 34px);mask:radial-gradient(circle,transparent 33px,#000 34px)}
+#boostBtn b{font-weight:400;font-size:14px;letter-spacing:.15em}
+#boostBtn small{font-size:8px;letter-spacing:.2em;opacity:.6}
+#boostBtn.on{transform:scale(.94);background:rgba(70,130,210,.45);box-shadow:0 0 22px rgba(120,180,255,.45)}
+#boostBtn.on small{opacity:1}
+#boostBtn.low .ring{background:conic-gradient(rgba(255,140,110,.9) calc(var(--e,1)*360deg),rgba(255,140,110,.14) 0)}
+#boostBtn.pulse{animation:bpulse 1.1s ease-in-out infinite}
+@keyframes bpulse{50%{box-shadow:0 0 0 10px rgba(150,205,255,.18)}}
+#eBar.drain i{box-shadow:0 0 8px rgba(150,205,255,.8)}
+.mk.muted{opacity:.28}.mk.muted .nm,.mk.muted .ds{display:none}
+.mk.course{font-size:12px}.mk.course.strong .nm{font-size:13px;font-weight:500;color:#d6f0ff}
+.mk.threat{color:#ffb15a}.mk.threat .nm{font-weight:500}
+#caption.top{justify-content:flex-start;padding-top:calc(max(env(safe-area-inset-top),12px) + 118px)}
 #viewBtn{pointer-events:auto;position:absolute;right:10px;bottom:calc(max(env(safe-area-inset-bottom),14px) + 2px);height:36px;padding:0 10px;border:1px solid var(--faint);border-radius:18px;background:rgba(0,0,0,.18);color:var(--dim);font-family:var(--cn);font-size:11px;cursor:pointer;backdrop-filter:blur(4px)}
 #joy{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:1px solid rgba(200,220,255,.16);border-radius:50%;opacity:0;transition:opacity .25s;left:0;top:0}
 #joy.on{opacity:1}
@@ -208,7 +227,8 @@ html:not(.pc) .pcOnly{display:none}
     <div id="toast"></div>
     <div id="dilation"></div>
     <div id="joy"><i></i></div>
-    <div id="hint">拖动控制航向 · 长按加速</div>
+    <div id="hint"></div>
+    <button id="boostBtn" aria-label="加速"><span class="ring"></span><b>加速</b><small>BOOST</small></button>
     <button id="viewBtn">驾驶舱</button>
   </div>
 
@@ -225,7 +245,7 @@ html:not(.pc) .pcOnly{display:none}
       <button class="btn" id="bChapters">章节</button>
       <button class="btn" id="bArchive">探索档案</button>
       <button class="btn small" id="bSettings">设置</button>
-      <div class="foot">拖动转向 · 长按加速 · 松手保持惯性<br>敌机进入航向前方时自动锁定开火<span class="pcOnly"><br>电脑：拖动或方向键/WASD 转向 · 右键或空格加速 · C 切换视角</span></div>
+      <div class="foot"><span class="touchOnly">拖动转向 · 右下按钮加速 · 松手保持惯性<br></span>敌机进入航向前方时自动锁定开火<span class="pcOnly"><br>电脑：拖动或方向键/WASD 转向 · 右键或空格加速 · C 切换视角</span></div>
     </div>
   </div>
 
@@ -261,6 +281,7 @@ html:not(.pc) .pcOnly{display:none}
     <div class="big" id="failTitle">信号丢失</div>
     <div class="why" id="failWhy"></div>
     <div class="btns">
+      <button class="btn primary" id="bCheckpoint" hidden>从检查点继续</button>
       <button class="btn primary" id="bRetry">重试本章</button>
       <button class="btn" id="bFailQuit">返回主菜单</button>
     </div>

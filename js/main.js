@@ -33,6 +33,9 @@ const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save
 const isMobile = matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 // keyboard/mouse hints only for computers; phones and tablets see touch hints alone
 document.documentElement.classList.toggle('pc', !isMobile);
+// touch UI (boost button, touch hints): phones/tablets, and always in the Xiaohongshu container
+const touchUI = isMobile || typeof __XHS__ !== 'undefined';
+document.documentElement.classList.toggle('touch', touchUI);
 const QUAL = {
   low: { pr: 1.0, cube: 256, stars: 3500, steps: 70, rocks: 0.45, tex: 1024, dust: 260, neb: 0.55, msaa: 0, halfBloom: true },
   mid: { pr: 1.25, cube: 512, stars: 6000, steps: 90, rocks: 0.75, tex: 2048, dust: 420, neb: 0.8, msaa: 0, halfBloom: true },
@@ -156,15 +159,14 @@ const UP = new V3(0, 1, 0);
 let W = null;
 
 // ---------------- input ----------------
-const input = { active: false, id: null, x0: 0, y0: 0, sx: 0, sy: 0, t0: 0, moved: false, latched: false, second: null, keys: {} };
+const input = { active: false, id: null, x0: 0, y0: 0, sx: 0, sy: 0, t0: 0, moved: false, btn: false, btnId: null, rmb: false, keys: {} };
 const joy = $('joy'), joyKnob = joy.firstElementChild;
 function stageXY(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 canvas.addEventListener('pointerdown', e => {
   audio.init();
-  if (G.state !== 'play') return;
-  if (input.active) { input.second = e.pointerId; return; }
+  if (G.state !== 'play' || input.active) return;   // dragging only steers; boosting has its own button / keys
   const [x, y] = stageXY(e);
-  Object.assign(input, { active: true, id: e.pointerId, x0: x, y0: y, sx: 0, sy: 0, t0: performance.now(), moved: false, latched: false });
+  Object.assign(input, { active: true, id: e.pointerId, x0: x, y0: y, sx: 0, sy: 0, t0: performance.now(), moved: false });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { }
   joy.style.left = x + 'px'; joy.style.top = y + 'px'; joyKnob.style.transform = '';
   joy.classList.add('on');
@@ -181,11 +183,26 @@ canvas.addEventListener('pointermove', e => {
   joyKnob.style.transform = `translate(${dx * k * 0.6}px,${dy * k * 0.6}px)`;
 });
 const endPointer = e => {
-  if (e.pointerId === input.second) { input.second = null; return; }
   if (e.pointerId !== input.id) return;
-  input.active = false; input.sx = input.sy = 0; input.latched = false;
+  input.active = false; input.sx = input.sy = 0;
   joy.classList.remove('on', 'boost');
 };
+// touch boost button: hold to boost
+const boostBtn = $('boostBtn');
+boostBtn.addEventListener('pointerdown', e => {
+  e.preventDefault(); audio.init();
+  if (G.state !== 'play') return;
+  input.btn = true; input.btnId = e.pointerId;
+  try { boostBtn.setPointerCapture(e.pointerId); } catch (_) { }
+});
+const btnUp = e => { if (e.pointerId === input.btnId) { input.btn = false; input.btnId = null; } };
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => boostBtn.addEventListener(t, btnUp));
+boostBtn.addEventListener('contextmenu', e => e.preventDefault());
+// one place that clears every held input: pause, resume, retry, chapter change, failure
+function resetInput() {
+  Object.assign(input, { active: false, id: null, sx: 0, sy: 0, moved: false, btn: false, btnId: null, rmb: false, keys: {} });
+  joy.classList.remove('on', 'boost'); boostBtn.classList.remove('on');
+}
 canvas.addEventListener('pointerup', endPointer);
 // desktop: hold the right mouse button to boost while steering with the left
 canvas.addEventListener('mousedown', e => { if (e.button === 2) input.rmb = true; });
@@ -200,7 +217,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', e => { input.keys[e.code] = false; });
-addEventListener('blur', () => { input.keys = {}; input.rmb = false; });
+addEventListener('blur', () => resetInput());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play' && !window.__noAutoPause) togglePause(); });
 
 function readControls() {
@@ -208,9 +225,7 @@ function readControls() {
   let sx = input.sx, sy = input.sy;
   if (k.ArrowLeft || k.KeyA) sx -= 1; if (k.ArrowRight || k.KeyD) sx += 1;
   if (k.ArrowUp || k.KeyW) sy += 1; if (k.ArrowDown || k.KeyS) sy -= 1;
-  if (input.active && !input.latched && !input.moved && performance.now() - input.t0 > 260) input.latched = true;
-  const boost = input.latched || input.second !== null || input.rmb || k.Space || k.ShiftLeft || k.ShiftRight;
-  joy.classList.toggle('boost', !!(input.active && boost));
+  const boost = input.btn || input.rmb || k.Space || k.ShiftLeft || k.ShiftRight;
   return { sx: clamp(sx, -1, 1), sy: clamp(sy, -1, 1), boost: !!boost };
 }
 
@@ -239,9 +254,9 @@ function toast(t, sub = '', dur = 2.6) {
   elToast.classList.add('on'); toastTimer = dur;
 }
 let capTimer = null;
-function caption({ kick = '', title = '', sub = '', info = '', film = false }, dur = 4) {
+function caption({ kick = '', title = '', sub = '', info = '', film = false, top = false }, dur = 4) {
   $('capKick').textContent = kick; $('capTitle').textContent = title; $('capSub').textContent = sub; $('capInfo').innerHTML = info;
-  capEl.classList.toggle('film', film);
+  capEl.classList.toggle('film', film); capEl.classList.toggle('top', top);
   capEl.classList.add('on');
   clearTimeout(capTimer);
   if (dur > 0) capTimer = setTimeout(() => capEl.classList.remove('on', 'film'), dur * 1000);
@@ -289,6 +304,7 @@ click('bResume', () => togglePause());
 click('bRestart', () => startChapter(G.chapter));
 click('bQuit', () => toMenu());
 click('bRetry', () => startChapter(G.chapter));
+click('bCheckpoint', () => startChapter(G.cp.chapter, G.cp));
 click('bFailQuit', () => toMenu());
 click('bEndArchive', () => { renderArchive(); backTo = 'end'; show('archive'); });
 click('bEndMenu', () => { backTo = 'menu'; toMenu(); });
@@ -300,8 +316,8 @@ function toggleView() {
   $('viewBtn').textContent = G.cockpit ? '追尾视角' : '驾驶舱';
 }
 function togglePause() {
-  if (G.state === 'play') { G.state = 'paused'; show('pause'); hud.classList.remove('on'); input.active = false; input.sx = input.sy = 0; joy.classList.remove('on'); }
-  else if (G.state === 'paused') { G.state = 'play'; show(null); hud.classList.add('on'); }
+  if (G.state === 'play') { G.state = 'paused'; show('pause'); hud.classList.remove('on'); resetInput(); }
+  else if (G.state === 'paused') { resetInput(); G.state = 'play'; show(null); hud.classList.add('on'); }
 }
 
 // ---------------- tweens ----------------
@@ -319,7 +335,7 @@ const nextFrame = () => new Promise(r => { let d = false; const f = () => { if (
 
 // ---------------- world building ----------------
 function disposeWorld(w) {
-  w.scene.remove(shipModel.group, trail.points, sparks.points, chevrons.mesh, combat.group);
+  w.scene.remove(shipModel.group, trail.points, sparks.points, chevrons.mesh, combat.group, threatRings.group);
   w.disp.forEach(d => { try { d.dispose(); } catch (e) { } });
   w.scene.traverse(o => { if (o.isMesh && o.geometry && !o.userData.keep) { } });
 }
@@ -352,7 +368,7 @@ function buildWorld(def, idx) {
   // ship reset
   ship.pos.set(0, 0, 0); ship.fwd.set(0, 0, -1); ship.vel.set(0, 0, -(def.cruise || 0)); ship.yawRate = ship.pitchRate = ship.bank = ship.boost = 0;
   ship.bonus = def.startBonus || 0; ship.energy = 100; ship.hull = 100; ship.inv = 1.5;
-  scene.add(shipModel.group, trail.points, sparks.points, chevrons.mesh, combat.group);
+  scene.add(shipModel.group, trail.points, sparks.points, chevrons.mesh, combat.group, threatRings.group);
   combat.reset(def.enemies);
   shipModel.group.visible = true;
   const sunCol = def.sun.color.map(c => c * def.sun.light * 0.5);
@@ -369,7 +385,8 @@ function buildWorld(def, idx) {
       return p;
     },
     hazards(o) {
-      const f = new HazardField({ ...o, count: Math.max(24, Math.round(o.count * (o.kind === 'sing' ? 1 : Q.rocks))), axisFn: o.axis || null });
+      // collidable obstacles are identical at every quality; low quality only uses coarser rock meshes
+      const f = new HazardField({ ...o, axisFn: o.axis || null, detail: qName === 'low' ? 1 : qName === 'mid' ? 2 : 3 });
       f.reset(ship.pos); scene.add(f.group); w.hazards.push(f); w.disp.push(f);
       return f;
     },
@@ -414,19 +431,31 @@ function buildWorld(def, idx) {
       const r1 = new THREE.Mesh(new THREE.TorusGeometry(14, 0.12, 6, 96), ringM), r2 = new THREE.Mesh(new THREE.TorusGeometry(19, 0.08, 6, 96), ringM);
       g.add(r1, r2); scene.add(g);
       w.beacon = { g, core, r1, r2 }; w.disp.push(core.material, ringM, r1.geometry, r2.geometry);
-      placeBeacon();
+      placeBeacon('next');
       w.markers.push({ name: '异常信号', pos: g.position, kind: 'target', r: 10, always: true });
     },
     archiveNow(id, delay) { w.timers.push({ t: delay, fn: () => unlockArchive(id) }); },
   };
   def.build(ctx);
+  if (def.gate) {   // slingshot entry window: a bright ring the route passes through
+    const gp = new V3(...def.gate.pos), r = def.gate.r;
+    const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.1, 1.6), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false });
+    const mesh = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 1.1, 8, 96), gm), outer = new THREE.Mesh(new THREE.TorusGeometry(r * 1.9, 0.5, 6, 96), gm);
+    mesh.add(ring, outer); mesh.position.copy(gp); scene.add(mesh);
+    const marker = { name: '切入窗口', pos: gp, kind: 'target', r, always: true };
+    w.markers.push(marker);
+    w.gate = { mesh, pos: gp, r, marker, mat: gm }; w.disp.push(gm, ring.geometry, outer.geometry);
+  }
   if (w.axisFn) { const a = w.axisFn(0, { x: 0, y: 0 }); ship.pos.set(a.x, a.y, 0); courseDir(0, ship.fwd); ship.vel.copy(ship.fwd).multiplyScalar(def.cruise); for (const f of w.hazards) f.reset(ship.pos); if (w.energy) w.energy.reset(ship.pos); }
   return w;
 }
 
-function placeBeacon() {
+// 'next': the following signal, a little way ahead; 'missed': brought back close and near the ship's line
+function placeBeacon(mode = 'next') {
   const b = W.beacon;
-  b.g.position.set(ship.pos.x * 0.4 + rand(-320, 320), ship.pos.y * 0.4 + rand(-160, 200), ship.pos.z - rand(2200, 2700));
+  if (mode === 'missed') b.g.position.set(ship.pos.x * 0.85 + rand(-120, 120), ship.pos.y * 0.85 + rand(-70, 90), ship.pos.z - rand(650, 850));
+  else b.g.position.set(ship.pos.x * 0.5 + rand(-260, 260), ship.pos.y * 0.5 + rand(-130, 170), ship.pos.z - rand(1400, 1800));
 }
 
 function unlockArchive(id) {
@@ -436,38 +465,131 @@ function unlockArchive(id) {
   if (a && G.state === 'play') toast('档案已解锁 · ' + a.name, a.en);
 }
 
+// ---------------- hint line (tutorial) ----------------
+let hintHtml = null;
+function setHint(html) {
+  if (html === hintHtml) return; hintHtml = html;
+  if (html) elHint.innerHTML = html;
+  elHint.classList.toggle('on', !!html);
+}
+
+// ---------------- checkpoints ----------------
+// Saved at fixed points of a chapter; the fail screen can resume from the latest one.
+const CP_KEYS = ['found', 'slung', 'slingIn', 'minR', 'gateQ', 'gateDone', 'year', 'tut', 'cpi', 'wallHit'];
+function saveCheckpoint(name, quiet = false) {
+  const st = {}; for (const k of CP_KEYS) if (W.state[k] !== undefined) st[k] = W.state[k];
+  G.cp = { chapter: G.chapter, name, pos: ship.pos.clone(), fwd: ship.fwd.clone(), vel: ship.vel.clone(), bonus: ship.bonus,
+    energy: Math.max(ship.energy, 60), hull: Math.max(ship.hull, 70), state: st, worm: W.worm ? W.worm.position.clone() : null, stats: { ...G.stats } };
+  if (!quiet) toast('检查点已保存 · ' + name, 'CHECKPOINT', 2.2);
+}
+function applyCheckpoint(cp) {
+  ship.pos.copy(cp.pos); ship.fwd.copy(cp.fwd); ship.vel.copy(cp.vel); ship.bonus = cp.bonus;
+  ship.energy = cp.energy; ship.hull = cp.hull; ship.inv = 2.5;
+  Object.assign(W.state, cp.state);
+  if (cp.worm && W.worm) { W.worm.position.copy(cp.worm); W.worm.material.uniforms.uCenter.value.copy(cp.worm); }
+  for (const f of W.hazards) f.reset(ship.pos);
+  if (W.energy) W.energy.reset(ship.pos);
+  if (W.beacon) placeBeacon('next');
+  if (W.gate && W.state.gateDone) { W.gate.mesh.visible = false; W.gate.marker.hidden = true; }
+  combat.reset(W.def.enemies);
+  if (W.def.tutorial && W.state.tut >= 3) combat.spawnT = 6;
+}
+
+// ---------------- first-flight tutorial (chapter 1) ----------------
+const TUT = [
+  { t: touchUI ? '在屏幕上拖动，向左或向右转向' : '拖动鼠标，或按 ← → / A D 转向', en: 'STEER' },
+  { t: '飞向蓝色能量粒子，收集一颗', en: 'COLLECT ENERGY' },
+  { t: touchUI ? '按住右下角「加速」按钮' : '按住空格或鼠标右键加速', en: 'BOOST' },
+];
+function updateTutorial(st, ctl, dt) {
+  st.tutT += dt;
+  if (st.tutT < 4.6) { setHint(''); return; }        // let the chapter title play first
+  const step = st.tut;
+  setHint(`<span class="step">${step + 1} / 3</span>${TUT[step].t}<small>${TUT[step].en}</small>`);
+  boostBtn.classList.toggle('pulse', step === 2);
+  let next = false;
+  if (step === 0) { if (Math.abs(ctl.sx) > 0.35 || Math.abs(ctl.sy) > 0.35) st.tutA += dt; next = st.tutA > 0.5; }
+  else if (step === 1) {
+    if (st.tutC === undefined) { st.tutC = G.stats.collected; if (W.energy) W.energy.lineAhead(ship.pos, ship.fwd, 1); }
+    next = G.stats.collected > st.tutC;
+  }
+  else if (step === 2) { if (ship.wasBoost) st.tutB = (st.tutB || 0) + dt; next = st.tutB > 0.7; }
+  if (step === 1 && st.tutT > 40) next = true;      // never block the voyage on a missed pickup
+  if (!next) return;
+  st.tut++; st.tutA = 0; audio.ui('tap');
+  if (st.tut >= 3) {
+    setHint(''); boostBtn.classList.remove('pulse');
+    toast('飞行训练完成', 'FLIGHT TRAINING COMPLETE', 2.4);
+    combat.spawnT = 7;                               // drones arrive only after the basics
+  }
+}
+
+// ---------------- collision warnings ----------------
+// Orange rings around rocks whose path will cross the ship's in the next few seconds.
+const threatRings = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 7;
+  for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(64, 64, 54, k * Math.PI / 2 + 0.18, (k + 1) * Math.PI / 2 - 0.18); g.stroke(); }
+  const tex = new THREE.CanvasTexture(c);
+  const group = new THREE.Group(), list = [];
+  for (let i = 0; i < 3; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(1.4, 0.62, 0.2), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, toneMapped: false, opacity: 0 }));
+    sp.renderOrder = 6; group.add(sp); list.push(sp);
+  }
+  const found = [], tmpT = [];
+  return {
+    group, found,
+    update(w, s, dt, on) {
+      found.length = 0;
+      if (on) for (const f of w.hazards) { f.threats(s.pos, s.vel, w.tunnel ? 1.6 : 2.4, w.tunnel ? 2 : 3.5, 3, tmpT); found.push(...tmpT); }
+      found.sort((a, b) => a.t - b.t); if (found.length > 3) found.length = 3;
+      list.forEach((sp, i) => {
+        const h = found[i], m = sp.material;
+        const a = sp.userData.a = h ? Math.min(1, (sp.userData.a || 0) + dt * 5) : Math.max(0, (sp.userData.a || 0) - dt * 6);
+        if (h) { sp.position.set(h.x, h.y, h.z); sp.scale.setScalar(h.s * 2.4 + 5); }
+        m.opacity = a * (0.75 + 0.25 * Math.sin(G.time * 9)); sp.visible = a > 0.01;
+      });
+    },
+  };
+})();
+
 // ---------------- chapter flow ----------------
-async function startChapter(i) {
-  G.state = 'transition';
+async function startChapter(i, cp = null) {
+  G.state = 'transition'; resetInput();
   hud.classList.remove('on'); show(null); hideCaption();
   await fadeTo(1, false, 0.8);
   $('loading').style.opacity = 1; $('loading').style.display = 'flex';
   $('loadTxt').textContent = '正在生成星域'; $('loadBar').style.width = '30%';
   await nextFrame();
   G.chapter = i;
+  if (!cp) G.cp = null;   // a fresh start of a chapter forgets its checkpoints
   buildWorld(CHAPTERS[i], i);
+  if (cp) applyCheckpoint(cp);
   $('loadBar').style.width = '80%';
   await nextFrame();
   try { renderer.compile(W.scene, camera); } catch (e) { }
-  beginPlay(i);
+  beginPlay(i, cp);
   $('loading').style.opacity = 0; setTimeout(() => $('loading').style.display = 'none', 800);
   await fadeTo(0, false, 1.4);
 }
 
-function beginPlay(i) {
+function beginPlay(i, cp = null) {
   const def = CHAPTERS[i];
-  if (!G.stats || i === 0) G.stats = { time: 0, collected: 0, hits: 0, kills: 0, start: i };
+  if (cp) G.stats = { ...cp.stats };
+  else if (!G.stats || i === 0) G.stats = { time: 0, collected: 0, hits: 0, kills: 0, start: i };
   G.state = 'play';
   resetCamera();
   hud.classList.add('on');
   $('chapName').textContent = def.en;
   elSys.firstChild.textContent = def.sys;
   setObjective(def.objective);
-  elHint.style.opacity = i === 0 ? 1 : 0.0;
-  if (i === 0) setTimeout(() => { elHint.style.opacity = 0.55; }, 9000);
-  caption({ kick: def.n, title: def.title, sub: def.en, info: def.objective.replace(/<[^>]+>/g, '') }, 4.2);
+  setHint('');
+  if (cp) toast('从检查点继续', cp.name, 2.4);
+  else caption({ kick: def.n, title: def.title, sub: def.en, info: def.objective.replace(/<[^>]+>/g, ''), top: true }, 4.2);
   audio.setMood(def.mood);
-  W.state.year = 0;
+  if (!cp) W.state.year = 0;
+  if (def.tutorial && W.state.tut === undefined) { W.state.tut = 0; W.state.tutT = 0; W.state.tutA = 0; }
+  if (i === 4 && !cp) W.timers.push({ t: 5, fn: () => toast('沿蓝色航标绕行黑洞外侧', 'FOLLOW THE SAFE ROUTE', 3.4) });
 }
 function setObjective(html) { elObj.innerHTML = html; }
 
@@ -485,7 +607,7 @@ async function completeChapter() {
 
 function fail(reason) {
   if (G.state !== 'play' || window.__promo) return;
-  G.state = 'dying';
+  G.state = 'dying'; resetInput();
   sparks.burst(ship.pos.x, ship.pos.y, ship.pos.z, 140, 30, 1.8, 0.9, 1.6, 0.8, 0.35, ship.vel.clone().multiplyScalar(0.3));
   sparks.burst(ship.pos.x, ship.pos.y, ship.pos.z, 40, 10, 2.4, 2.0, 0.25, 0.3, 0.5);
   shipModel.group.visible = false;
@@ -497,12 +619,15 @@ function fail(reason) {
     G.state = 'fail';
     $('failTitle').textContent = reason.title || '任务失败';
     $('failWhy').textContent = reason.why || reason;
+    const hasCp = !!(G.cp && G.cp.chapter === G.chapter);
+    $('bCheckpoint').hidden = !hasCp; $('bCheckpoint').textContent = hasCp ? '从检查点继续 · ' + G.cp.name : '';
+    $('bRetry').classList.toggle('primary', !hasCp);
     show('fail');
   }, 1900);
 }
 
 async function enterWormhole() {
-  G.state = 'transition';
+  G.state = 'transition'; resetInput();
   unlockArchive('gate');
   audio.wormholeEnter();
   hud.classList.remove('on');
@@ -540,7 +665,7 @@ async function exitWormhole() {
 function discover() {
   G.state = 'discover';
   hud.classList.remove('on');
-  input.active = false; joy.classList.remove('on');
+  resetInput();
   unlockArchive('eden');
   save.cleared = 1; persist();
   audio.setMood('wonder'); audio.musicT = 0;
@@ -556,7 +681,7 @@ function discover() {
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 async function toMenu() {
-  G.state = 'transition';
+  G.state = 'transition'; resetInput();
   hud.classList.remove('on'); show(null); hideCaption();
   await fadeTo(1, false, 0.7);
   buildWorld(MENU, -1);
@@ -669,7 +794,7 @@ const chevrons = (() => {
         m4.compose(p, q, sc); mesh.setMatrixAt(i, m4);
         const fade = smooth(30, 150, d) * smooth(N * SP, N * SP * 0.55, d);
         const wave = 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.2 - (k + i) * 0.75), 3);
-        const b = 0.26 * fade * wave;
+        const b = 0.26 * fade * wave * (w.def.guideGain || 1);
         mesh.setColorAt(i, c.setRGB(b, b, b));
       }
       mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
@@ -749,6 +874,7 @@ function update(dt, realDt) {
   const playing = G.state === 'play';
   const ctl = playing ? readControls() : { sx: 0, sy: 0, boost: false };
   if (playing) G.stats.time += dt;
+  if (playing && w.state.tut !== undefined && w.state.tut < 3) updateTutorial(w.state, ctl, dt);
 
   if (playing || G.state === 'discover' || G.state === 'transition') {
     // ---- steering: drag sets turn rate; release keeps heading (inertia)
@@ -782,6 +908,7 @@ function update(dt, realDt) {
     s.boost = lerp(s.boost, wantBoost ? 1 : 0, damp(wantBoost ? 3.2 : 2.2, dt));
     if (wantBoost && !s.wasBoost && playing) audio.boostIgnite();
     s.wasBoost = wantBoost;
+    if (playing && boostBtn.classList.contains('on') !== wantBoost) boostBtn.classList.toggle('on', wantBoost);
     // low-hull warning
     if (playing && s.hull > 0 && s.hull < 25) { s.lowT = (s.lowT ?? 0) - dt; if (s.lowT <= 0) { audio.alarm(); s.lowT = 2.6; } } else s.lowT = 0;
     if (playing) {
@@ -809,20 +936,40 @@ function update(dt, realDt) {
     s.vel.addScaledVector(acc, dt);
     vt.copy(s.fwd).multiplyScalar(target);
     s.vel.lerp(vt, damp(0.9, dt));
+    const prevZ = s.pos.z;
     s.pos.addScaledVector(s.vel, dt);
+
+    // ---- slingshot entry window: graded by how close to its centre the ship passes
+    if (w.gate && !w.state.gateDone && prevZ > w.gate.pos.z && s.pos.z <= w.gate.pos.z && playing) {
+      const g = w.gate, d = Math.hypot(s.pos.x - g.pos.x, s.pos.y - g.pos.y);
+      w.state.gateDone = true; w.state.gateQ = clamp(1 - (d - g.r * 0.5) / 320, 0, 1);
+      if (w.state.gateQ > 0.8) toast('完美切入', 'PERFECT ENTRY', 2.2);
+      else if (w.state.gateQ > 0.4) toast('切入良好', 'GOOD ENTRY', 2.2);
+      else toast('偏离切入窗口 · 弹弓加速减弱', 'WIDE ENTRY', 2.4);
+      g.marker.hidden = true;
+      tween(1.2, k => { g.mat.opacity = 1 - k; }, () => { g.mesh.visible = false; });
+    }
 
     // ---- lateral bounds / tunnel walls
     const ax = getAxis(s.pos.z);
     const ox = s.pos.x - ax.x, oy = s.pos.y - ax.y, off = Math.hypot(ox, oy);
     if (w.tunnel) {
       const lim = w.tunnel.radius - 7;
+      w.tunnelOff = off / lim; w.wallOx = ox; w.wallOy = oy;
       if (off > lim) {
         const k = (off - lim);
         s.pos.x -= ox / off * k * 0.6; s.pos.y -= oy / off * k * 0.6;
         s.vel.x -= ox / off * k * 6 * dt * 10; s.vel.y -= oy / off * k * 6 * dt * 10;
-        if (playing) { s.hull -= dt * 13; cam.trauma = Math.min(0.8, cam.trauma + dt * 3); if (Math.random() < 0.5) sparks.burst(s.pos.x, s.pos.y, s.pos.z, 4, 20, 0.5, 1, 2.5, 1.8, 1.2); if (s.hull <= 0) fail({ title: '时空撕裂', why: '飞船撞上了虫洞壁，被扭曲的时空撕碎。' }); }
+        // first scrape of the chapter gets a longer grace period to correct, later ones a short one
+        s.wallT = (s.wallT || 0) + dt;
+        const grace = w.state.wallHit ? 0.35 : 1.2;
+        if (playing) {
+          cam.trauma = Math.min(0.5, cam.trauma + dt * 1.5);
+          if (Math.random() < 0.4) sparks.burst(s.pos.x, s.pos.y, s.pos.z, 3, 16, 0.4, 0.8, 1.6, 1.2, 0.9);
+          if (s.wallT > grace) { w.state.wallHit = true; s.hull -= dt * 11; if (s.hull <= 0) fail({ title: '时空撕裂', why: '飞船撞上了虫洞壁，被扭曲的时空撕碎。' }); }
+        }
         offCourse = true;
-      }
+      } else s.wallT = Math.max(0, (s.wallT || 0) - dt * 0.6);   // drains slowly, so repeated scraping still adds up
     } else if (off > def.boundR) {
       const k = (off - def.boundR) / def.boundR;
       s.vel.x -= ox / off * k * 60 * dt; s.vel.y -= oy / off * k * 60 * dt;
@@ -855,6 +1002,11 @@ function update(dt, realDt) {
       const d = s.pos.distanceTo(w.worm.position);
       w.worm.material.uniforms.uPulse.value = smooth(1800, 300, d);
       if (d < w.worm.radius * 0.9) enterWormhole();
+      else if (s.pos.z < w.worm.position.z - 320) {   // flew past the gate: it reappears ahead on the route
+        const z = s.pos.z - 2400; guidePath(z, gTmp);
+        w.worm.position.set(gTmp.x, gTmp.y, z); w.worm.material.uniforms.uCenter.value.copy(w.worm.position);
+        toast('虫洞入口已在前方重新出现', 'GATE AHEAD', 2.8);
+      }
     }
 
     // ---- hazards
@@ -881,22 +1033,28 @@ function update(dt, realDt) {
     if (w.beacon && w.state.found < w.state.need) {
       const b = w.beacon; b.r1.rotation.x += dt * 0.8; b.r1.rotation.y += dt * 0.5; b.r2.rotation.y -= dt * 0.6; b.r2.rotation.z += dt * 0.3;
       b.core.scale.setScalar(26 + Math.sin(w.t * 4) * 5);
-      const d = s.pos.distanceTo(b.g.position);
-      if (d < 32 && playing) {
+      let d = s.pos.distanceTo(b.g.position);
+      // capture assist: a signal close ahead drifts toward the ship
+      if (playing && d < 170 && d > 1 && b.g.position.z < s.pos.z + 30) { dvec.subVectors(s.pos, b.g.position); b.g.position.addScaledVector(dvec, Math.min(1, (170 - d) * 0.012 * dt)); d = s.pos.distanceTo(b.g.position); }
+      if (d < 40 && playing) {
         w.state.found++;
         if (!audio.beaconCapture()) { audio.collect(12); audio.swell([440, 660, 880], 3, 0.04); }
         s.energy = Math.min(100, s.energy + 25);
         sparks.burst(b.g.position.x, b.g.position.y, b.g.position.z, 70, 22, 1.4, 1.4, 1.2, 0.95, 0.6);
-        toast(`引力信号 ${w.state.found} / ${w.state.need} 已捕获`, 'ANOMALY CAPTURED');
+        toast(`引力信号 ${w.state.found} / ${w.state.need} 已捕获`, w.state.found < w.state.need ? 'CHECKPOINT SAVED' : 'ANOMALY CAPTURED');
         setObjective(`已捕获引力异常信号 <b>${w.state.found} / ${w.state.need}</b>`);
-        if (w.state.found < w.state.need) placeBeacon(); else b.g.visible = false;
-      } else if (b.g.position.z > s.pos.z + 120 && playing) { placeBeacon(); toast('信号已重新定位', 'SIGNAL RELOCATED', 1.8); }
+        if (w.state.found < w.state.need) { placeBeacon('next'); saveCheckpoint(`信号 ${w.state.found} / ${w.state.need}`, true); } else b.g.visible = false;
+      } else if (b.g.position.z > s.pos.z + 120 && playing) { placeBeacon('missed'); toast('信号已在前方近处重新出现', 'SIGNAL AHEAD', 2.2); }
     }
     // ---- archives
     for (const a of w.archives) if (!a.done && s.pos.distanceTo(a.pos) < a.r) { a.done = true; unlockArchive(a.id); }
 
     w.travel = -s.pos.z;
     w.progress = clamp(w.travel / def.len, 0, 1);
+    if (playing && def.checkpoints) {
+      const i = w.state.cpi || 0, c = def.checkpoints[i];
+      if (c && w.progress >= c.at) { w.state.cpi = i + 1; saveCheckpoint(c.name); }
+    }
     if (playing) {
       def.update(apiFor(w), dt);
       if (w.state.slingIn && !w.state.slung) setObjective('<b>引力弹弓进行中</b> · 保持航向');
@@ -904,6 +1062,7 @@ function update(dt, realDt) {
     placeShipModel(dt, 0.35 + s.boost * 0.65, s.boost);
     emitTrail(dt);
     combat.update(dt, combatEnv(playing));
+    threatRings.update(w, s, dt, playing);
     audio.engine(0.4 + Math.min(1, s.bonus / 80) * 0.3, s.boost, G.state === 'play' || G.state === 'discover');
   } else if (G.state === 'dying' || G.state === 'fail') {
     for (const f of w.hazards) f.update(dt, s.pos, false);
@@ -942,10 +1101,12 @@ function slingshot(b, r) {
     st.minR = Math.min(st.minR, r);
   } else if (st.slingIn && !st.slung) {
     st.slung = true;
-    const q = clamp((zone - st.minR) / (zone - b.r * 1.15), 0, 1);
-    const bonus = 45 + q * 70;
+    // the entry window decides the reward; without it fall back to how deep the pass went (halved)
+    const q = st.gateQ ?? clamp((zone - st.minR) / (zone - b.r * 1.15), 0, 1) * 0.5;
+    const bonus = 25 + q * 95;
     ship.bonus = Math.max(ship.bonus, bonus);
-    toast(`引力弹弓 +${(bonus * 0.45).toFixed(1)} km/s`, q > 0.6 ? 'PERFECT ASSIST' : 'GRAVITY ASSIST', 3.2);
+    toast(`引力弹弓 +${(bonus * 0.45).toFixed(1)} km/s`, q > 0.8 ? 'PERFECT ASSIST' : 'GRAVITY ASSIST', 3.2);
+    setTimeout(() => { if (G.state === 'play' && W.def.gate) saveCheckpoint('弹弓之后'); }, 3400);
     audio.whoosh(1.6, false, 0.35); audio.swell([293.7, 440, 587.3], 4, 0.05);
     setObjective('弹弓加速完成 · 继续前往土卫六方向');
     cam.trauma = 0.35;
@@ -1032,7 +1193,8 @@ function updateHUD(dt) {
     hudTimer = 0.08;
     elDist.textContent = def.dist(w.progress, w);
     eBar.firstElementChild.style.width = s.energy.toFixed(1) + '%';
-    eBar.classList.toggle('low', s.energy < 35); eBar.classList.toggle('crit', s.energy < 15);
+    eBar.classList.toggle('low', s.energy < 35); eBar.classList.toggle('crit', s.energy < 15); eBar.classList.toggle('drain', !!s.wasBoost);
+    boostBtn.style.setProperty('--e', (s.energy / 100).toFixed(3)); boostBtn.classList.toggle('low', s.energy < 25);
     hBar.firstElementChild.style.width = Math.max(0, s.hull).toFixed(1) + '%';
     hBar.classList.toggle('low', s.hull < 50); hBar.classList.toggle('crit', s.hull < 25);
     const g = s.acc * 0.06;
@@ -1048,7 +1210,7 @@ function updateHUD(dt) {
     else if (w.state.hot) warn = '吸积盘高温 · 船体正在受损';
     else if (s.hull < 25) warn = '船体严重受损';
     else if (s.energy < 15) warn = s.energy <= 0 ? '能源耗尽 · 生命维持失效' : '能源不足 · 收集能量粒子';
-    else if (w.offCourse && w.tunnel) warn = '接近虫洞壁';
+    else if (w.tunnel && (w.tunnelOff || 0) > 0.78) warn = '接近虫洞壁 · 向' + steerWord(-(w.wallOx || 0), -(w.wallOy || 0), 0) + '修正';
     if (warn !== elWarn.textContent) elWarn.textContent = warn;
     elWarn.classList.toggle('on', !!warn);
     if (w.bh && w.state.gamma) {
@@ -1060,75 +1222,100 @@ function updateHUD(dt) {
 }
 
 const fmtD = d => d * 12 >= 10000 ? (d * 12 / 10000).toFixed(1) + ' 万km' : Math.round(d * 12).toLocaleString('en-US') + ' km';
-function updateMarkers() {
-  const w = W, list = [];
-  for (const m of w.markers) {
-    const d = ship.pos.distanceTo(m.pos) - (m.r || 0);
-    if (m.always || d < 9000) list.push({ m, d, cls: m.kind === 'deadly' ? 'deadly' : m.kind === 'target' ? 'target' : (d < m.r * 1.2 ? 'danger' : 'target') });
-  }
-  // hostile drones (nearest first)
-  const foes = combat.active.map(e => ({ e, d: ship.pos.distanceTo(e.pos) })).sort((a, b) => a.d - b.d).slice(0, 3);
-  for (const { e, d } of foes) list.push({ m: { name: combat.target === e ? '锁定' : '敌机', pos: e.pos }, d, cls: 'foe' + (combat.target === e ? ' lock' : '') });
-  // nearest large rock ahead
-  for (const f of w.hazards) {
-    const n = f.nearest(ship.pos, w.tunnel ? 600 : 420);
-    if (n) { const p = new V3(n.x, n.y, n.z); list.push({ m: { name: w.tunnel ? '引力奇点' : '危险天体', pos: p }, d: ship.pos.distanceTo(p), cls: 'danger' }); break; }
-  }
-  const Wd = G.W, Hd = G.H, M = 30;
-  // course pointer (route mode only; target mode relies on the target's own marker)
-  const cv = !w.tunnel && !w.guideTarget && w.guidePt && (w.guideDev || 0) > 0.3 && G.state === 'play';
-  courseMk.el.style.opacity = cv ? Math.min(0.85, (w.guideDev - 0.3) * 2).toFixed(2) : 0;
-  if (cv) placeMk(courseMk, w.guidePt, Wd, Hd, M, 'mk course');
-  for (let i = 0; i < mkPool.length; i++) {
-    const k = mkPool[i], it = list[i];
-    if (!it) { k.el.style.display = 'none'; continue; }
-    k.el.style.display = '';
-    tmp.copy(it.m.pos).applyMatrix4(camera.matrixWorldInverse);
-    const behind = tmp.z > 0;
-    nz.copy(it.m.pos).project(camera);
-    let x = (nz.x * 0.5 + 0.5) * Wd, y = (-nz.y * 0.5 + 0.5) * Hd;
-    if (behind) { x = Wd - x; y = Hd - y; }
-    const top = 96, bot = 90;
-    const on = !behind && x > M && x < Wd - M && y > top && y < Hd - bot;
-    let rot = 0;
-    if (!on) {
-      let dx = x - Wd / 2, dy = y - Hd / 2;
-      if (behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
-      const kx = (Wd / 2 - M) / Math.max(1e-3, Math.abs(dx)), ky = ((dy < 0 ? Hd / 2 - top : Hd / 2 - bot)) / Math.max(1e-3, Math.abs(dy));
-      const kk = Math.min(kx, ky);
-      x = Wd / 2 + dx * kk; y = Hd / 2 + dy * kk;
-      rot = Math.atan2(dy, dx) * 180 / Math.PI + 90;
-    }
-    const cls = 'mk ' + it.cls + (on ? '' : ' edge');
-    if (k.el.className !== cls) k.el.className = cls;
-    k.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
-    k.ar.style.transform = `rotate(${rot.toFixed(0)}deg)`;
-    if (k.last !== it.m.name) { k.nm.textContent = it.m.name; k.last = it.m.name; }
-    k.ds.textContent = fmtD(Math.max(0, it.d));
-  }
+// Which way should the pilot steer to move along world offset (cx, cy, cz)? Uses the camera's own axes.
+const camR = new V3(), camU = new V3();
+function steerWord(cx, cy, cz) {
+  camR.setFromMatrixColumn(camera.matrixWorld, 0); camU.setFromMatrixColumn(camera.matrixWorld, 1);
+  const r = cx * camR.x + cy * camR.y + cz * camR.z, u = cx * camU.x + cy * camU.y + cz * camU.z;
+  return Math.abs(r) >= Math.abs(u) ? (r > 0 ? '右' : '左') : (u > 0 ? '上' : '下');
 }
-
-function placeMk(k, pos, Wd, Hd, M, base) {
+// screen placement of a world point: on-screen bracket, or clamped to the edge with an arrow
+const EDGE = { top: 96, bot: 96, side: 64 };   // side margin keeps edge labels clear of the gauges
+function project(pos, out) {
+  const Wd = G.W, Hd = G.H;
   tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse);
   const behind = tmp.z > 0;
   nz.copy(pos).project(camera);
   let x = (nz.x * 0.5 + 0.5) * Wd, y = (-nz.y * 0.5 + 0.5) * Hd;
   if (behind) { x = Wd - x; y = Hd - y; }
-  const top = 96, bot = 90;
-  const on = !behind && x > M && x < Wd - M && y > top && y < Hd - bot;
-  let rot = 0;
+  const on = !behind && x > EDGE.side && x < Wd - EDGE.side && y > EDGE.top && y < Hd - EDGE.bot;
+  let rot = 0, side = '';
   if (!on) {
     let dx = x - Wd / 2, dy = y - Hd / 2;
     if (behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
-    const kx = (Wd / 2 - M) / Math.max(1e-3, Math.abs(dx)), ky = ((dy < 0 ? Hd / 2 - top : Hd / 2 - bot)) / Math.max(1e-3, Math.abs(dy));
+    const kx = (Wd / 2 - EDGE.side) / Math.max(1e-3, Math.abs(dx)), ky = (dy < 0 ? Hd / 2 - EDGE.top : Hd / 2 - EDGE.bot) / Math.max(1e-3, Math.abs(dy));
     const kk = Math.min(kx, ky);
     x = Wd / 2 + dx * kk; y = Hd / 2 + dy * kk;
     rot = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+    side = kx <= ky ? (dx < 0 ? 'L' : 'R') : (dy < 0 ? 'T' : 'B');
+    // the gravity and speed gauges sit on the side edges: labels there move inward past them
+    if ((side === 'L' || side === 'R') && y > Hd * 0.32 - 24 && y < Hd * 0.6 + 64) x = side === 'L' ? 104 : Wd - 104;
   }
-  const cls = base + (on ? '' : ' edge');
-  if (k.el.className !== cls) k.el.className = cls;
-  k.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
-  k.ar.style.transform = `rotate(${rot.toFixed(0)}deg)`;
+  out.x = x; out.y = y; out.on = on; out.rot = rot; out.side = side;
+  return out;
+}
+// push apart edge markers that share a side so names and distances never overlap
+function spread(items) {
+  for (const side of ['L', 'R', 'T', 'B']) {
+    const g = items.filter(it => it.p.side === side); if (g.length < 2) continue;
+    const vert = side === 'L' || side === 'R', key = vert ? 'y' : 'x', gap = vert ? 46 : 84;
+    const lo = vert ? EDGE.top : EDGE.side, hi = vert ? G.H - EDGE.bot : G.W - EDGE.side;
+    g.sort((a, b) => a.p[key] - b.p[key]);
+    for (let i = 1; i < g.length; i++) g[i].p[key] = Math.max(g[i].p[key], g[i - 1].p[key] + gap);
+    const over = g[g.length - 1].p[key] - hi;
+    if (over > 0) for (const it of g) it.p[key] = Math.max(lo, it.p[key] - over);
+  }
+}
+function drawMk(k, p, cls) {
+  const c = cls + (p.on ? '' : ' edge');
+  if (k.el.className !== c) k.el.className = c;
+  k.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`;
+  k.ar.style.transform = `rotate(${p.rot.toFixed(0)}deg)`;
+}
+const courseP = {}, mkP = Array.from({ length: 8 }, () => ({}));
+function updateMarkers() {
+  const w = W, list = [];
+  for (const m of w.markers) {
+    if (m.hidden) continue;
+    const d = ship.pos.distanceTo(m.pos) - (m.r || 0);
+    if (m.always || d < 9000) list.push({ m, d, cls: m.kind === 'deadly' ? 'deadly' : m.kind === 'target' ? 'target' : (d < m.r * 1.2 ? 'danger' : 'target') });
+  }
+  // hostile drones (nearest first)
+  const foes = combat.active.map(e => ({ e, d: ship.pos.distanceTo(e.pos) })).sort((a, b) => a.d - b.d).slice(0, 2);
+  for (const { e, d } of foes) list.push({ m: { name: combat.target === e ? '锁定' : '敌机', pos: e.pos }, d, cls: 'foe' + (combat.target === e ? ' lock' : '') });
+  // the rock most likely to hit us, with the way to dodge it (away from its closest-approach point)
+  const th = threatRings.found[0];
+  if (th) { const p = new V3(th.x, th.y, th.z); list.push({ m: { name: w.tunnel ? '奇点预警' : '碰撞预警', pos: p }, d: ship.pos.distanceTo(p), cls: 'threat', ds: '向' + steerWord(-th.mx, -th.my, -th.mz) + '规避', pri: true }); }
+  // course pointer: back to the route when straying; in the wormhole, the centre of the next bend
+  let cv = false, op = 0;
+  if (w.tunnel) { const r = w.tunnelOff || 0; cv = r > 0.35 && !!w.guidePt; op = Math.min(0.95, (r - 0.35) * 2.6); }
+  else { cv = !w.guideTarget && !!w.guidePt && (w.guideDev || 0) > 0.3; op = Math.min(0.95, ((w.guideDev || 0) - 0.3) * 2.2); }
+  cv = cv && G.state === 'play';
+  const items = [];
+  if (cv) {
+    project(w.guidePt, courseP);
+    const nm = w.tunnel ? '航道中心' : '返回航线';
+    if (courseMk.nm !== nm) { courseMk.el.children[2].textContent = nm; courseMk.nm = nm; }
+    const dw = '向' + steerWord(w.guidePt.x - ship.pos.x, w.guidePt.y - ship.pos.y, 0) + '转';
+    if (courseMk.dw !== dw) { courseMk.el.children[3].textContent = dw; courseMk.dw = dw; }
+    items.push({ p: courseP, course: true });
+  }
+  courseMk.el.style.opacity = cv ? op.toFixed(2) : 0;
+  // while off course the return pointer leads; other markers step back (threats and deadly bodies stay)
+  const lead = cv && op > 0.45;
+  list.length = Math.min(list.length, mkPool.length);
+  list.forEach((it, i) => { it.p = project(it.m.pos, mkP[i]); items.push(it); });
+  spread(items);
+  if (cv) drawMk(courseMk, courseP, 'mk course' + (lead ? ' strong' : ''));
+  for (let i = 0; i < mkPool.length; i++) {
+    const k = mkPool[i], it = list[i];
+    if (!it) { k.el.style.display = 'none'; continue; }
+    k.el.style.display = '';
+    const muted = lead && !it.pri && it.cls !== 'deadly';
+    drawMk(k, it.p, 'mk ' + it.cls + (muted ? ' muted' : ''));
+    if (k.last !== it.m.name) { k.nm.textContent = it.m.name; k.last = it.m.name; }
+    k.ds.textContent = it.ds || fmtD(Math.max(0, it.d));
+  }
 }
 
 // ---------------- main loop ----------------

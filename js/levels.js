@@ -20,7 +20,8 @@ export const CHAPTERS = [
     n: '第一章', title: '离开地球', en: 'LEAVING EARTH', sys: '太阳系 · 地月空间', sky: 'earth', mood: 'space',
     sun: { dir: [0.55, 0.2, -0.8], color: [1.0, 0.93, 0.82], light: 3.4, size: 1700 },
     cruise: 62, boostAdd: 72, len: 7800, boundR: 700,
-    enemies: { max: 1, every: 24, first: 16, hp: 4, fire: 3.0, dmg: 6, stay: 16, cone: 0.28 },
+    enemies: { max: 1, every: 24, first: Infinity, hp: 4, fire: 3.0, dmg: 6, stay: 16, cone: 0.28 },
+    tutorial: true, checkpoints: [{ at: 0.72, name: '月球轨道' }],
     objective: '飞离地球轨道 · 掠过月球 · 进入深空',
     dist: p => fmt(420 + p * 1199580) + ' km',
     build(c) {
@@ -35,12 +36,13 @@ export const CHAPTERS = [
     n: '第二章', title: '死亡陨石带', en: 'THE ASTEROID BELT', sys: '太阳系 · 主小行星带', sky: 'belt', mood: 'tense',
     sun: { dir: [-0.35, 0.3, -0.88], color: [1.0, 0.9, 0.78], light: 2.6, size: 900 },
     cruise: 64, boostAdd: 70, len: 8600, boundR: 420,
-    enemies: { max: 2, every: 11, first: 9, hp: 6, fire: 2.2, dmg: 7 },
-    objective: '穿越密集陨石群 · 收集能量维持航行',
+    enemies: { max: 2, every: 11, first: 16, hp: 6, fire: 2.2, dmg: 7 },
+    checkpoints: [{ at: 0.5, name: '陨石带中段' }],
+    objective: '穿越密集陨石群 · 留意橙色预警的陨石',
     dist: p => (2.20 + p * 0.95).toFixed(2) + ' AU',
     build(c) {
       c.planet({ type: 'moon', radius: 520, seed: 8.8, spin: 0.01, amb: 0.01 }, [980, 140, -4400], { gm: 1.5e6, name: 'K-17', archive: 'k17', crash: '飞船撞上了矮行星 K-17', archiveR: 1600 });
-      c.hazards({ kind: 'rock', count: 950, color: 0x7a7066, minS: 1.2, maxS: 10, fieldR: 260, damage: 22, bigChance: 0.025, bigS: 36, drift: 3 });
+      c.hazards({ kind: 'rock', count: 950, color: 0x7a7066, minS: 1.2, maxS: 10, fieldR: 260, damage: 22, bigChance: 0.025, bigS: 36, drift: 3, safe: 900 });
       c.energy({ count: 70 });
     },
     update(W) {
@@ -52,7 +54,10 @@ export const CHAPTERS = [
     sun: { dir: [-0.55, 0.42, -0.72], color: [1.0, 0.9, 0.78], light: 2.6, size: 520 },
     cruise: 66, boostAdd: 70, len: 11800, boundR: 1100,
     enemies: { max: 2, every: 10, first: 10, hp: 6, fire: 2.1, dmg: 7 },
-    objective: '靠近土星 · 利用引力弹弓加速',
+    // entry window at 1.4 Saturn radii on the near side; the route chevrons pass through its centre
+    gate: { pos: [384, -112, -5600], r: 60 },
+    guide: (z, o) => { const k = Math.exp(-(((z + 5600) / 2300) ** 2)); o.x = 384 * k; o.y = -112 * k; return o; },
+    objective: '穿过土星旁的<b>切入窗口</b> · 越居中弹弓加速越多',
     dist: p => (9.40 + p * 0.3).toFixed(2) + ' AU',
     build(c) {
       const sat = c.planet({ type: 'gas', radius: 1500, seed: 2.4, atmo: 0.02, atmoCol: [0.95, 0.82, 0.6], spin: 0.02, tilt: 0.32, rings: { inner: 1.25, outer: 2.4 } }, [2400, -700, -5600], { gm: 1.0e8, name: '土星', archive: 'saturn', crash: '飞船坠入了土星云层', sling: 2.15, archiveR: 4500 });
@@ -62,7 +67,6 @@ export const CHAPTERS = [
       c.state.sat = sat;
     },
     update(W) {
-      if (!W.state.slung && W.progress > 0.62 && !W.state.hinted) { W.state.hinted = true; }
       if (W.progress >= 1) W.complete();
     },
   },
@@ -91,7 +95,8 @@ export const CHAPTERS = [
     enemies: { max: 2, every: 11, first: 10, hp: 7, fire: 2.0, dmg: 8 },
     // route bends away from the black hole, then lines up with the wormhole
     guide: (z, o) => { const u = Math.min(1, Math.max(0, -z / 11200)); o.x = -560 * Math.exp(-(((z + 5600) / 2800) ** 2)) - 260 * u ** 3; o.y = 120 * u ** 2; return o; },
-    objective: '抵抗黑洞引力 · 抵达远方的虫洞',
+    guideGain: 2, checkpoints: [{ at: 0.24, name: '黑洞外围' }, { at: 0.72, name: '黑洞后方' }],
+    objective: '沿蓝色航标绕过黑洞外侧 · 抵达远方的虫洞',
     dist: p => (1.90 + p * 0.004).toFixed(3) + ' 光年',
     build(c) {
       c.blackhole({ rs: 110, pos: [950, -80, -5400], gm: 1.3e7 });
@@ -105,7 +110,8 @@ export const CHAPTERS = [
     n: '第六章', title: '时空之外', en: 'BEYOND SPACETIME', sys: '虫洞内部', sky: 'tunnel', mood: 'tense', tunnel: true,
     sun: { dir: [0, 0, -1], color: [0.8, 0.9, 1.0], light: 1.6, size: 0 },
     cruise: 150, boostAdd: 60, len: 9200, boundR: 9999,
-    objective: '保持在时空通道中央 · 避开引力奇点',
+    checkpoints: [{ at: 0.5, name: '通道中段' }],
+    objective: '跟随航道中心 · 避开引力奇点',
     dist: p => '∞',
     build(c) {
       c.tunnel();
@@ -118,7 +124,6 @@ export const CHAPTERS = [
     n: '第七章', title: '新世界', en: 'A NEW WORLD', sys: '未知星系 · KX-7', sky: 'eden', mood: 'wonder',
     sun: { dir: [0.82, 0.32, 0.05], color: [1.0, 0.9, 0.74], light: 3.2, size: 1500 },
     cruise: 68, boostAdd: 70, len: 99999, boundR: 1600,
-    enemies: { max: 2, every: 12, first: 9, hp: 6, fire: 2.2, dmg: 7 },
     objective: '靠近未知行星 · 进入环绕轨道',
     dist: p => '26.1 亿光年',
     build(c) {
